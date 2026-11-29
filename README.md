@@ -149,11 +149,15 @@ python py2pyd.py
 ```
 
 > 💡 原始碼執行時會直接讀取 `module_py/` 裡的 .py 檔，修改後不必重新編譯即可測試。
+> 打包、發佈與上傳的步驟請見 [docs/開發筆記.md](docs/開發筆記.md)。
 
 #### 🗂️ 專案結構
 
 ```
 main.py          啟動點
+build.py         一鍵打包與產生發佈檔（設定在 Downloader.spec）
+Updater.py       更新程式；DownloadSetup.py 安裝程式
+docs/            開發筆記
 ui/              介面：app.py 主視窗、sidebar.py 側邊欄、theme.py 字型與主題色
   pages/           download 下載、queue 下載清單、history 紀錄、tools 其他工具、settings 設定
 module_py/       程式邏輯（打包前編譯成 modules/*.pyd）
