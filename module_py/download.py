@@ -1,35 +1,21 @@
-import customtkinter as ctk
-import subprocess
-import os
-from tkinter import messagebox
-import re
-from threading import Thread, Event
-from tkinter import END
-import sys
-import webbrowser
+'''下載引擎：把網址分類、組出 yt-dlp 指令、在背景執行並回報進度。
+
+這個模組不碰任何介面元件（沒有 tkinter）。介面層建立 DownloadJob、
+提供 on_progress / on_done 回呼，並自行把更新交回 Tk 主執行緒。
+'''
+
 import json
-from urllib.parse import urlparse, urlsplit, urlunsplit, parse_qsl, urlencode
-import io
-import contextlib
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+import threading
 import time
-import builtins
-import requests
+from dataclasses import dataclass, field
+from urllib.parse import parse_qsl, urlencode, urlparse, urlsplit, urlunsplit
 
-if getattr(sys, "frozen", False):
-    BASE_DIR = os.path.dirname(sys.executable)
-else:
-    BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-
-TOKEN_DIR = os.path.join(BASE_DIR, "config")
-CUSTOM_TOKEN_PATH = os.path.join(TOKEN_DIR, "tokens.json")
-os.makedirs(TOKEN_DIR, exist_ok=True)
-
-try:
-    from pytubefix import YouTube, Playlist, Channel
-except ImportError:
-    YouTube = None
-    Playlist = None
-    Channel = None
+from . import config
 
 try:
     from .log import logger
@@ -41,6 +27,7 @@ def download_set_logger(log_instance):
     global logger
     logger = log_instance
 
+
 def log(message):
     message_text = f"[download] {message}"
     if logger:
@@ -49,857 +36,42 @@ def log(message):
         print(message_text)
 
 
-def resource_path(relative_path):
-    """取得資源的正確路徑（適用於開發和打包後的環境）"""
-    if hasattr(sys, 'frozen'):  # 如果是打包後的執行檔
-        base_path = sys._MEIPASS  # type: ignore
-    else:  # 如果是開發環境
-        base_path = os.path.abspath(".")
-    return os.path.join(base_path, relative_path)
-
-ico_path = resource_path("picture/yt.ico")
-
-# 先檢查系統 PATH 有沒有 node，沒有才把打包的 ./bin/nodejs加入PATH 
-_node_exe_path = None
-
-def _setup_nodejs():
-    global _node_exe_path
-    import shutil
-    node = shutil.which("node")
-    if node:
-        _node_exe_path = node
-        log(f"使用系統 Node.js: {node}")
-        return
-    
-    # 系統沒有，改用打包的 bin/nodejs
-    bundled = os.path.join(down_path, "bin", "nodejs") if down_path else resource_path("./bin/nodejs")
-    bundled_exe = os.path.join(bundled, "node.exe")
-    if os.path.exists(bundled_exe):
-        # 將 bin/nodejs 的目錄加入 PATH 優先順序中
-        os.environ["PATH"] = bundled + os.pathsep + os.environ.get("PATH", "")
-        _node_exe_path = bundled_exe
-        log(f"使用內建 Node.js: {bundled_exe}")
-    else:
-        log("警告: 找不到 Node.js，部分影片格式可能無法下載")
+_CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
-main_view = None  # 用於儲存 main.py 的 root
+# --- JavaScript 執行環境（解 YouTube 的 JS 驗證）---
+# yt-dlp 預設只啟用 Deno；沒有 Deno 的電腦會「n challenge solving failed」，
+# 結果是缺少高畫質格式，年齡限制影片甚至完全無法下載。
+# 所以一律明確指定 Node.js（優先使用內建的 bin/nodejs，版本由更新程式維護）。
 
-def set_main_view(root):
-    global main_view
-    main_view = root
+def _find_node():
+    bundled = os.path.join(config.NODE_DIR, "node.exe")
+    if os.path.isfile(bundled):
+        return bundled
+    return shutil.which("node")
 
-work_path = "c:\\downloadsitt"
-json_work_path = os.path.join(work_path, "renew.json")
 
-if os.path.exists(json_work_path):
-    with open(json_work_path, "r", encoding="utf-8") as f:
-        local_data = json.load(f)
+NODE_PATH = _find_node()
+if NODE_PATH:
+    log(f"使用 Node.js: {NODE_PATH}")
 else:
-    local_data = {}  # 如果沒有 renew.json，假設為空字典
+    log("警告: 找不到 Node.js，高畫質與年齡限制影片可能無法下載")
 
 
-down_path = local_data.get("下載位置")
+def js_runtime_args() -> list:
+    """傳給 yt-dlp 的 JS 執行環境參數（Deno 若存在仍會一併使用）。"""
+    return ["--js-runtimes", f"node:{NODE_PATH}"] if NODE_PATH else []
 
-_setup_nodejs()
 
+# --- 網址分類 ---
 
-
-def _get_yt_dlp_exe():
-    """取得 down_path/bin 下的外部 yt-dlp.exe。"""
-    base_path = down_path or resource_path(".")
-    return os.path.join(base_path, "bin", "yt_dlp", "yt-dlp.exe")
-
-
-def _run_external_yt_dlp(options, urls, progress_window):
-    """將既有 ydl_opts 轉為 yt-dlp.exe 參數；未對外改動原下載選項。"""
-    executable = _get_yt_dlp_exe()
-    if not os.path.isfile(executable):
-        raise FileNotFoundError(f"找不到外部 yt-dlp.exe: {executable}")
-
-    
-    command = [executable, "--newline", "--progress", "--progress-template", "download:%(progress)j"]
-    log(f"啟動外部 yt-dlp：網址數={len(urls)}，格式={options.get('format', '未指定')}，執行檔={executable}")
-    option_map = {
-        "format": "--format",
-        "outtmpl": "--output",
-        "ffmpeg_location": "--ffmpeg-location",
-        "merge_output_format": "--merge-output-format",
-        "download_archive": "--download-archive",
-        "user_agent": "--user-agent",
-    }
-    for key, argument in option_map.items():
-        if options.get(key) is not None:
-            command.extend([argument, str(options[key])])
-
-    if options.get("ignoreerrors"):
-        command.append("--ignore-errors")
-    if options.get("restrictfilenames"):
-        command.append("--restrict-filenames")
-    if options.get("quiet"):
-        command.append("--quiet")
-
-    postprocessors = options.get("postprocessors") or []
-    for postprocessor in postprocessors:
-        if postprocessor.get("key") == "FFmpegExtractAudio":
-            command.extend(["--extract-audio", "--audio-format", str(postprocessor.get("preferredcodec", "mp3"))])
-            if postprocessor.get("preferredquality"):
-                command.extend(["--audio-quality", str(postprocessor["preferredquality"])])
-
-    js_runtimes = options.get("js_runtimes") or {}
-    node_runtime = js_runtimes.get("node")
-    if isinstance(node_runtime, dict) and node_runtime.get("path"):
-        command.extend(["--js-runtimes", f"node:{node_runtime['path']}"])
-    extractor_args = options.get("extractor_args") or {}
-    youtube_args = (extractor_args.get("youtube") or {}).get("player_client")
-    if youtube_args:
-        command.extend(["--extractor-args", f"youtube:player_client={','.join(youtube_args)}"])
-    for component in options.get("remote_components") or []:
-        command.extend(["--remote-components", str(component)])
-
-    hook = (options.get("progress_hooks") or [None])[0]
-    last_logged_percent = -25
-    process = subprocess.Popen(
-        command + list(urls), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-        text=True, encoding="utf-8", errors="replace",
-        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-    )
-    percent_pattern = re.compile(r"(\d+(?:\.\d+)?)%")
-    if process.stdout:
-        for line in process.stdout:
-            if not hook:
-                continue
-            payload = line.strip()
-            if payload.startswith("download:"):
-                payload = payload[len("download:"):].strip()
-            try:
-                progress = json.loads(payload)
-                if isinstance(progress, dict):
-                    percent = progress.get("percent")
-                    if percent is None:
-                        downloaded = progress.get("downloaded_bytes") or 0
-                        total = progress.get("total_bytes") or progress.get("total_bytes_estimate")
-                        percent = (downloaded * 100 / total) if total else 0
-                    filename = progress.get("filename") or progress.get("info", {}).get("filename", "")
-                    percent_value = float(percent)
-                    if percent_value >= last_logged_percent + 25:
-                        log(f"yt-dlp 進度：{percent_value:.1f}% ，檔案={os.path.basename(filename) if filename else '解析中'}，ETA={progress.get('eta', '未知')}秒")
-                        last_logged_percent = percent_value
-                    hook({
-                        "status": progress.get("status", "downloading"),
-                        "_percent_str": f"{percent_value:.1f}%",
-                        "filename": filename,
-                        "eta": progress.get("eta"),
-                    })
-                    continue
-            except (ValueError, TypeError, json.JSONDecodeError):
-                pass
-            match = percent_pattern.search(line)
-            if match:
-                hook({"status": "downloading", "_percent_str": f"{match.group(1)}%", "filename": "", "eta": None})
-    return_code = process.wait()
-    if return_code != 0 and not options.get("ignoreerrors"):
-        log(f"yt-dlp 執行失敗，返回碼={return_code}")
-        raise subprocess.CalledProcessError(return_code, command)
-    log(f"外部 yt-dlp 完成，返回碼={return_code}")
-    return return_code
-
-
-class _ExternalYTDLP:
-    def __init__(self, options):
-        self.options = options
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, exc_type, exc_value, traceback):
-        return False
-
-    def download(self, urls):
-        return _run_external_yt_dlp(self.options, urls, None)
-
-
-
-class DownloadProgressWindow(ctk.CTkToplevel):
-    def __init__(self, parent):
-        super().__init__(parent)
-        self.parent = parent
-        self.title("下載進度")
-        self.geometry("400x200")
-        self.resizable(False, False)
-        self.protocol("WM_DELETE_WINDOW", self.on_close)
-        self.transient(parent)
-        self.after(200, lambda: self.iconbitmap(ico_path) if os.path.exists(ico_path) else None)
-        self.lift()
-        self.scrollable_frame = ctk.CTkScrollableFrame(self, width=380, height=180, fg_color="transparent")
-        self.scrollable_frame.pack(pady=10, padx=10)
-
-        self.progress_bar = ctk.CTkProgressBar(self.scrollable_frame, width=380, mode="determinate")
-        self.progress_bar.pack(pady=10)
-
-        self.filename_label = ctk.CTkLabel(self.scrollable_frame, text="", wraplength=380, justify="left", fg_color="transparent")
-        self.filename_label.pack(pady=5)
-
-        self.eta_label = ctk.CTkLabel(self.scrollable_frame, text="預估時間: 等待", fg_color="transparent")
-        self.eta_label.pack(pady=5)
-
-    def on_close(self):
-        pass  # 不執行任何操作，阻止窗口關閉
-
-    def set_progress(self, value):
-        self.progress_bar.set(value / 100)  # customtkinter 使用比例設定進度條
-        self.update_idletasks()
-
-    def set_filename(self, filename):
-        self.filename_label.configure(text=f"下載中: {filename}")
-        self.update_idletasks()
-
-    def set_eta(self, eta):
-        self.eta_label.configure(text=f"預估時間: {eta}")
-        self.update_idletasks()
-
-    @staticmethod
-    def wrap_text(text, line_length):
-        lines = []
-        for i in range(0, len(text), line_length):
-            lines.append(text[i:i+line_length])
-        return "\n".join(lines)
-
-def clean_ansi_codes(text):
-    return re.sub(r'\x1b\[[0-9;]*m', '', text)
-
-def sanitize_filename(filename):
-    """移除 Windows 不合法的檔名字元"""
-    # Windows 不合法字元: \ / : * ? " < > |
-    return re.sub(r'[\\/:*?"<>|]', '', filename)
-
-def format_eta(eta_seconds):
-    if eta_seconds is None:
-        return "正在尋找..."
-    try:
-        eta_seconds = max(0, int(float(eta_seconds)))
-    except (TypeError, ValueError):
-        return "正在尋找..."
-    hours, remainder = divmod(eta_seconds, 3600)
-    minutes, seconds = divmod(remainder, 60)
-    if hours > 0:
-        return f"{int(hours)}小時{int(minutes)}分{int(seconds)}秒"
-    elif minutes > 0:
-        return f"{int(minutes)}分{int(seconds)}秒"
-    else:
-        return f"{int(seconds)}秒"
-
-def show_error_message(e):
-    err = str(e)
-    if "Sign in to confirm your age" in err or "login required" in err.lower():
-        messagebox.showwarning(
-            "需要 OAuth2 驗證",
-            "此影片需要 YouTube OAuth2 裝置驗證。\n\n"
-            "請開啟 OAuth2 驗證後再試；本程式不會要求您的帳號密碼。"
-        )
-    elif "members only" in err.lower() or "member-only" in err.lower() or "joined" in err.lower():
-        messagebox.showwarning(
-            "會員限定影片",
-            "此影片需要已具備會員權限的 YouTube 帳號，請確認 OAuth2 驗證使用的帳號具有觀看權限。"
-        )
-    else:
-        messagebox.showerror("錯誤", f"下載失敗: {err}")
-        log(f"下載失敗: {err}")
-
-def show_success_message(url_box, format_choice):
-    try:
-        url = url_box.get() if url_box else ""
-    except Exception:
-        url = ""
-    if is_youtube_channel_url(url):
-        messagebox.showinfo("成功", "頻道下載完成！")
-    elif 'playlist?' in url:
-        messagebox.showinfo("成功", "清單下載完成！")
-    else:
-        if format_choice == "mp3":
-            messagebox.showinfo("成功", "音檔下載完成！")
-        else:
-            messagebox.showinfo("成功", "影片下載完成！")
-
-
-oauth_state_path = os.path.join(TOKEN_DIR, "oauth2_state.json")
-
-
-def is_oauth_linked():
-    """以固定 Token 檔判斷 OAuth2 是否已完成連結。"""
-    if not os.path.isfile(CUSTOM_TOKEN_PATH) or os.path.getsize(CUSTOM_TOKEN_PATH) == 0:
-        return False
-    try:
-        with open(CUSTOM_TOKEN_PATH, "r", encoding="utf-8") as state_file:
-            token_data = json.load(state_file)
-        return isinstance(token_data, dict) and bool(
-            token_data.get("refresh_token") or token_data.get("access_token")
-        )
-    except (OSError, ValueError, TypeError):
-        return False
-
-
-def mark_oauth_linked():
-    try:
-        os.makedirs(os.path.dirname(oauth_state_path), exist_ok=True)
-        with open(oauth_state_path, "w", encoding="utf-8") as state_file:
-            json.dump({"linked": True}, state_file, ensure_ascii=False, indent=2)
-        log("OAuth2 授權狀態已保存；後續啟動不再重複顯示驗證視窗")
-    except OSError as error:
-        log(f"OAuth2 授權狀態保存失敗：{error}")
-
-
-def clear_oauth_linked():
-    try:
-        for path in (oauth_state_path, CUSTOM_TOKEN_PATH):
-            if os.path.exists(path):
-                os.remove(path)
-        log("OAuth2 授權狀態與固定 Token 已清除")
-    except OSError as error:
-        log(f"OAuth2 授權狀態清除失敗：{error}")
-
-
-def force_revoke_oauth():
-    """撤銷 Google OAuth2 授權並刪除固定位置的本機 Token。"""
-    if not os.path.isfile(CUSTOM_TOKEN_PATH):
-        log("找不到 OAuth2 Token，目前處於未授權狀態")
-        clear_oauth_linked()
-        return False
-    try:
-        with open(CUSTOM_TOKEN_PATH, "r", encoding="utf-8") as token_file:
-            token_data = json.load(token_file)
-        if not isinstance(token_data, dict):
-            raise ValueError("OAuth2 Token 格式無效")
-        token = token_data.get("refresh_token") or token_data.get("access_token")
-        if token:
-            response = requests.post(
-                "https://oauth2.googleapis.com/revoke",
-                params={"token": token},
-                headers={"content-type": "application/x-www-form-urlencoded"},
-                timeout=15,
-            )
-            if response.status_code != 200:
-                log(f"Google OAuth2 撤銷回應狀態碼：{response.status_code}")
-                return False
-            log("Google OAuth2 授權已撤銷")
-        clear_oauth_linked()
-        return True
-    except (OSError, ValueError, TypeError, requests.RequestException) as error:
-        log(f"OAuth2 撤銷失敗：{error}")
-        return False
-
-
-class OAuthDeviceWindow(ctk.CTkToplevel):
-    def __init__(self, parent):
-        super().__init__(parent)
-        self.title("YouTube OAuth2 裝置驗證")
-        self.geometry("500x340")
-        self.resizable(False, False)
-        self.transient(parent)
-        self.protocol("WM_DELETE_WINDOW", self.on_close)
-        frame = ctk.CTkFrame(self, corner_radius=12)
-        frame.pack(fill="both", expand=True, padx=18, pady=18)
-        ctk.CTkLabel(frame, text="OAuth2 裝置驗證", font=("Arial", 22, "bold")).pack(pady=(12, 4))
-        ctk.CTkLabel(frame, text="請使用瀏覽器開啟下列網址，輸入驗證碼完成授權。", wraplength=430).pack(pady=4)
-        self.url_label = ctk.CTkLabel(frame, text="驗證網址：等待取得…", text_color="#65b7ff", cursor="hand2", wraplength=430)
-        self.url_label.pack(pady=(10, 3))
-        self.device_url = None
-        self.url_label.bind("<Button-1>", self.open_device_url)
-        self.code_label = ctk.CTkLabel(frame, text="驗證碼：等待取得…", font=("Consolas", 20, "bold"))
-        self.code_label.pack(pady=(4, 2))
-        self.copy_code_button = ctk.CTkButton(
-            frame,
-            text="複製驗證碼",
-            command=self.copy_verification_code,
-            width=140,
-            height=30,
-        )
-        self.copy_code_button.pack(pady=(0, 4))
-        ctk.CTkLabel(
-            frame,
-            text="此為 OAuth2 裝置驗證，不會危害您的帳號。本程式不會要求帳號密碼。\n請避免大量下載，以免觸發 YouTube 限制；建議使用非主要帳號。",
-            wraplength=430, justify="left"
-        ).pack(pady=(12, 8))
-        self.complete_button = ctk.CTkButton(
-            frame,
-            text="已完成授權",
-            command=self.confirm_authorization,
-            width=180,
-            height=36,
-        )
-        self.complete_button.pack(pady=(0, 8))
-        self.withdraw()
-
-    def on_close(self):
-        oauth_cancel_event.set()
-        log("OAuthDeviceWindow 已關閉，已發出取消 OAuth2 流程訊號")
-        self.withdraw()
-
-    def copy_verification_code(self):
-        code_text = self.code_label.cget("text").replace("驗證碼：", "").strip()
-        if not code_text or code_text == "等待取得…":
-            log("OAuth2 尚未取得驗證碼，略過複製")
-            return
-        try:
-            self.clipboard_clear()
-            self.clipboard_append(code_text)
-            self.update()
-            log("OAuth2 驗證碼已複製到剪貼簿（內容不寫入 log）")
-            self.copy_code_button.configure(text="已複製")
-            self.after(1200, lambda: self.copy_code_button.configure(text="複製驗證碼") if self.winfo_exists() else None)
-        except Exception as error:
-            log(f"OAuth2 驗證碼複製失敗：{error}")
-
-    def confirm_authorization(self):
-        if oauth_cancel_event.is_set():
-            log("OAuth2 已取消，忽略已完成授權按鈕")
-            return
-        oauth_complete_event.set()
-        self.complete_button.configure(state="disabled", text="正在確認授權…")
-        log("使用者按下已完成授權，解除 pytubefix 等待")
-
-    def open_device_url(self, _event=None):
-        if not self.device_url:
-            log("OAuth2 驗證網址尚未取得，略過瀏覽器開啟")
-            return
-        try:
-            if webbrowser.open(self.device_url):
-                log("使用者已點擊 OAuth2 驗證網址並開啟瀏覽器")
-            else:
-                log("OAuth2 驗證網址已送出，但瀏覽器未回報成功")
-        except Exception as error:
-            log(f"開啟 OAuth2 驗證網址失敗：{error}")
-
-    def set_device_info(self, url=None, code=None):
-        if url:
-            self.device_url = url
-            log("OAuthDeviceWindow 已更新正式 Google 裝置驗證網址")
-            self.url_label.configure(text=f"驗證網址：{url}")
-        if code:
-            log("OAuthDeviceWindow 已更新有效驗證碼（內容不寫入 log）")
-            self.code_label.configure(text=f"驗證碼：{code}")
-        self.deiconify()
-        self.lift()
-
-    def close_when_done(self):
-        if self.winfo_exists():
-            self.after(800, self.withdraw)
-
-
-oauth_window = None
-oauth_cancel_event = Event()
-oauth_complete_event = Event()
-
-
-class OAuthUserCancelled(Exception):
-    """使用者關閉 OAuth2 裝置驗證視窗。"""
-
-
-def _oauth_verifier(verification_url, user_code):
-    """pytubefix 官方 OAuth verifier：顯示資料並等待 GUI 按鈕，不使用終端機 Enter。"""
-    oauth_complete_event.clear()
-    log("OAuth2 verifier 已收到裝置網址與驗證碼，等待使用者完成授權")
-    if oauth_window is not None and main_view is not None:
-        main_view.after(0, lambda: oauth_window.set_device_info(verification_url, user_code))
-    while not oauth_cancel_event.is_set() and not oauth_complete_event.is_set():
-        time.sleep(0.2)
-    if oauth_cancel_event.is_set():
-        log("使用者關閉 OAuth2 裝置驗證視窗，取消授權流程")
-        raise OAuthUserCancelled("使用者取消 OAuth2 裝置驗證")
-    log("收到已完成授權訊號，讓 pytubefix 繼續向 Google 確認並寫入 Token")
-
-
-def show_oauth_device_window(parent):
-    global oauth_window
-    if oauth_window is None or not oauth_window.winfo_exists():
-        oauth_window = OAuthDeviceWindow(parent)
-    else:
-        oauth_window.deiconify()
-    oauth_window.lift()
-    oauth_window.focus_force()
-    return oauth_window
-
-
-class _OAuthOutput(io.StringIO):
-    """擷取 pytubefix OAuth2 的裝置網址與代碼，避免誤把一般提示當成驗證資料。"""
-    def __init__(self):
-        super().__init__()
-        self.pending = ""
-        self.logged_prompt_ignored = False
-
-    def write(self, value):
-        result = super().write(value)
-        if oauth_window is None or not value:
-            return result
-
-        self.pending = (self.pending + value)[-4096:]
-        text = self.pending
-        
-        url = "https://www.google.com/device" if re.search(
-            r"https?://(?:www\.)?google\.com/device\b", text, re.I
-        ) else None
-
-        code = None
-        
-        code_match = re.search(
-            r"(?:input\s+code|verification\s+code|authorization\s+code)\s*[:：]?\s*"
-            r"([A-Z0-9]{3,5}(?:[- ]+[A-Z0-9]{3,5}){2})(?![A-Za-z0-9])",
-            text,
-            re.I,
-        )
-        if code_match:
-            candidate = re.sub(r"[- ]+", "-", code_match.group(1)).upper()
-            if candidate.replace("-", "").lower() not in {"pressenter", "pleaseopen", "andinputcode"}:
-                code = candidate
-                log("OAuth2 已從 input code 後擷取三段式裝置驗證碼（內容不寫入 log）")
-            else:
-                log(f"OAuth2 忽略提示文字：{candidate}")
-
-        if url or code:
-            log(f"OAuth2 裝置資訊已擷取：網址={'已取得' if url else '等待'}，驗證碼={'已取得' if code else '等待'}")
-            main_view.after(0, lambda: oauth_window.set_device_info(url, code))
-        elif "press enter" in text.lower() and not self.logged_prompt_ignored:
-            log("OAuth2 忽略非驗證提示文字：Press enter")
-            self.logged_prompt_ignored = True
-        elif value.strip():
-            log("OAuth2 尚未取得有效裝置網址或驗證碼，等待後續輸出")
-        return result
-
-
-def _oauth_progress(stream, chunk, bytes_remaining):
-    total = getattr(stream, "filesize", None) or getattr(stream, "filesize_approx", None)
-    if not total:
-        return
-    now = time.monotonic()
-    start_time = getattr(_oauth_progress, "start_time", now)
-    downloaded = max(0, total - bytes_remaining)
-    elapsed = max(now - start_time, 0.001)
-    speed = downloaded / elapsed
-    eta = int(max(0, (total - downloaded) / speed)) if speed > 0 else None
-    filename = getattr(stream, "default_filename", None) or getattr(stream, "title", None) or "OAuth2 串流"
-    progress_hook_target = getattr(_oauth_progress, "target", None)
-    last_logged = getattr(_oauth_progress, "last_logged", -25)
-    percent = downloaded * 100 / total
-    if percent >= last_logged + 25:
-        log(f"OAuth2 進度：{percent:.1f}% ，檔案={os.path.basename(filename)}，ETA={eta if eta is not None else '未知'}秒")
-        _oauth_progress.last_logged = percent
-    if progress_hook_target:
-        progress_hook_target({
-            "status": "downloading",
-            "_percent_str": f"{downloaded * 100 / total:.1f}%",
-            "filename": filename,
-            "eta": eta,
-        })
-
-
-def _select_oauth_streams(yt):
-    # OAuth2 模式固定選擇最高畫質，不套用一般模式的畫質參數。
-    video_stream = yt.streams.filter(adaptive=True, only_video=True).order_by("resolution").desc().first()
-    audio_stream = yt.streams.filter(adaptive=True, only_audio=True).order_by("abr").desc().first()
-    if not video_stream or not audio_stream:
-        progressive = yt.streams.filter(progressive=True).order_by("resolution").desc().first()
-        if not progressive:
-            raise RuntimeError("OAuth2 模式找不到可下載的影片串流")
-        return progressive, None
-    return video_stream, audio_stream
-
-
-def _download_oauth_video(url, format_choice, progress_window, ffmpeg_path, download_folder):
-    log(f"OAuth2 開始下載：格式={format_choice}，網址={url}")
-    if YouTube is None:
-        raise ImportError("OAuth2 模式需要先安裝 pytubefix：pip install pytubefix")
-    os.makedirs(download_folder, exist_ok=True)
-    output_capture = _OAuthOutput()
-    _oauth_progress.last_logged = -25
-    with contextlib.redirect_stdout(output_capture), contextlib.redirect_stderr(output_capture):
-        yt = YouTube(
-            url,
-                            use_oauth=True,
-
-            allow_oauth_cache=True,
-            token_file=CUSTOM_TOKEN_PATH,
-            oauth_verifier=_oauth_verifier,
-            on_progress_callback=_oauth_progress,
-        )
-        video_stream, audio_stream = _select_oauth_streams(yt)
-        if not is_oauth_linked():
-            log("OAuth2 串流解析後仍未取得有效 Token，保留驗證視窗並停止下載")
-            if oauth_window is not None and main_view is not None:
-                main_view.after(0, lambda: oauth_window.complete_button.configure(
-                    state="normal", text="已完成授權"
-                ))
-            raise RuntimeError("OAuth2 尚未完成授權，請完成瀏覽器驗證後再按一次已完成授權")
-        log("OAuth2 Token 已確認，準備自動關閉驗證視窗")
-        if oauth_window is not None and main_view is not None:
-            main_view.after(0, oauth_window.withdraw)
-        title = sanitize_filename(yt.title).strip()[:120] or "youtube_video"
-        log(f"OAuth2 驗證完成：標題={title}，影片畫質={getattr(video_stream, 'resolution', '未知')}，音訊品質={getattr(audio_stream, 'abr', '無')}")
-        if format_choice == "mp3":
-            if audio_stream is None:
-                raise RuntimeError("OAuth2 模式找不到最高音訊串流")
-            audio_file = os.path.join(download_folder, f".{title}.oauth-audio.mp4")
-            output_file = os.path.join(download_folder, f"{title}.mp3")
-            _oauth_progress.target = progress_hook(progress_window)
-            _oauth_progress.start_time = time.monotonic()
-            log(f"OAuth2 下載音訊串流：{os.path.basename(audio_file)}")
-            audio_stream.download(output_path=download_folder, filename=os.path.basename(audio_file), skip_existing=False)
-            log(f"OAuth2 開始 FFmpeg 轉換：{os.path.basename(output_file)}")
-            result = subprocess.run([ffmpeg_path, "-y", "-i", audio_file, "-vn", "-codec:a", "libmp3lame", "-b:a", "192k", output_file], capture_output=True, text=True)
-            if result.returncode != 0:
-                raise RuntimeError(result.stderr.strip() or "FFmpeg 轉換 OAuth2 音訊失敗")
-            if os.path.exists(audio_file):
-                os.remove(audio_file)
-            log(f"OAuth2 MP3 完成：{output_file}")
-        elif audio_stream is None:
-            output_file = os.path.join(download_folder, f"{title}.mp4")
-            _oauth_progress.target = progress_hook(progress_window)
-            _oauth_progress.start_time = time.monotonic()
-            log(f"OAuth2 下載最高畫質串流：{os.path.basename(output_file)}")
-            video_stream.download(output_path=download_folder, filename=os.path.basename(output_file), skip_existing=False)
-            log(f"OAuth2 MP4 完成：{output_file}")
-        else:
-            video_file = os.path.join(download_folder, f".{title}.oauth-video.mp4")
-            audio_file = os.path.join(download_folder, f".{title}.oauth-audio.mp4")
-            _oauth_progress.target = progress_hook(progress_window)
-            _oauth_progress.start_time = time.monotonic()
-            log(f"OAuth2 下載影片串流：{os.path.basename(video_file)}")
-            video_stream.download(output_path=download_folder, filename=os.path.basename(video_file), skip_existing=False)
-            _oauth_progress.start_time = time.monotonic()
-            log(f"OAuth2 下載音訊串流：{os.path.basename(audio_file)}")
-            audio_stream.download(output_path=download_folder, filename=os.path.basename(audio_file), skip_existing=False)
-            output_file = os.path.join(download_folder, f"{title}.mp4")
-            log(f"OAuth2 開始 FFmpeg 合併：{os.path.basename(output_file)}")
-            result = subprocess.run([ffmpeg_path, "-y", "-i", video_file, "-i", audio_file, "-c", "copy", output_file], capture_output=True, text=True)
-            if result.returncode != 0:
-                raise RuntimeError(result.stderr.strip() or "FFmpeg 合併 OAuth2 影片失敗")
-            for temporary_file in (video_file, audio_file):
-                if os.path.exists(temporary_file):
-                    os.remove(temporary_file)
-            log(f"OAuth2 MP4 完成：{output_file}")
-    mark_oauth_linked()
-    if oauth_window is not None:
-        main_view.after(0, oauth_window.close_when_done)
-
-
-def _download_oauth_collection(url, format_choice, progress_window, ffmpeg_path, download_folder, collection_type):
-    
-    log(f"OAuth2 開始處理{collection_type}：{url}")
-    if collection_type == "playlist":
-        if Playlist is None:
-            raise ImportError("OAuth2 模式需要先安裝 pytubefix")
-        collection = Playlist(url)
-    else:
-        if Channel is None:
-            raise ImportError("OAuth2 模式需要先安裝 pytubefix")
-        collection = Channel(url)
-
-    videos = getattr(collection, "videos", None)
-    if videos is None:
-        raise RuntimeError("OAuth2 模式無法讀取清單或頻道影片")
-    for item in videos:
-        video_url = getattr(item, "watch_url", None) or getattr(item, "url", None)
-        if not video_url:
-            continue
-        log(f"OAuth2 處理第 {getattr(_download_oauth_collection, 'index', 0) + 1} 個項目")
-        _download_oauth_collection.index = getattr(_download_oauth_collection, 'index', 0) + 1
-        _download_oauth_video(video_url, format_choice, progress_window, ffmpeg_path, download_folder)
-
-
-def download_video(url, format_choice, progress_window, on_complete_callback, url_box, ffmpeg_path, mp3_format, mp4_format, download_folder, oauth_check_button_var):
-    log(f"單一影片下載開始：模式={'OAuth2' if oauth_check_button_var == 'True' else '一般 yt-dlp'}，格式={format_choice}，網址={url}")
-    try:
-        if oauth_check_button_var == "True":
-            _download_oauth_video(url, format_choice, progress_window, ffmpeg_path, download_folder)
-            main_view.after(0, lambda: show_success_message(url_box, format_choice))
-            return
-        if format_choice == "mp3":
-            ydl_opts = {
-                'format': f"{mp3_format}",
-                'outtmpl': os.path.join(download_folder, '%(title)s.%(ext)s'),
-                'postprocessors': [{
-                    'key': 'FFmpegExtractAudio',
-                    'preferredcodec': 'mp3',
-                    'preferredquality': '192',
-                }],
-                'ffmpeg_location': ffmpeg_path,
-                'progress_hooks': [progress_hook(progress_window)],
-                'quiet': True
-            }
-        else:
-            ydl_opts = {
-                'format': f"{mp4_format}",
-                'outtmpl': os.path.join(download_folder, '%(title)s.%(ext)s'),
-                'merge_output_format': 'mp4',
-                'ffmpeg_location': ffmpeg_path,
-                'progress_hooks': [progress_hook(progress_window)],
-                'quiet': True
-            }
-
-        with _ExternalYTDLP(ydl_opts) as ydl:
-            ydl.download([url])
-
-        main_view.after(0, lambda: show_success_message(url_box, format_choice))
-    except Exception as e:
-        error_msg = str(e)
-        if oauth_check_button_var == "True" and any(
-            phrase in error_msg.lower()
-            for phrase in ("oauth", "login required", "sign in", "authentication", "age")
-        ):
-            clear_oauth_linked()
-            log("OAuth2 驗證可能失效，已清除連結狀態；下次下載會重新顯示驗證視窗")
-        log(e)
-        main_view.after(0, lambda: show_error_message(error_msg))
-    finally:
-        main_view.after(0, lambda: url_box.delete(0, END))
-        main_view.after(0, progress_window.destroy)
-        on_complete_callback()
-
-
-
-def download_playlist(playlist_url, format_choice, progress_window, on_complete_callback, url_box, ffmpeg_path, mp3_format, mp4_format, download_folder, oauth_check_button_var):
-    log(f"播放清單下載開始：模式={'OAuth2' if oauth_check_button_var == 'True' else '一般 yt-dlp'}，格式={format_choice}，網址={playlist_url}")
-    try:
-        if oauth_check_button_var == "True":
-            _download_oauth_collection(playlist_url, format_choice, progress_window, ffmpeg_path, download_folder, "playlist")
-            main_view.after(0, lambda: show_success_message(url_box, format_choice))
-            return
-        if format_choice == "mp3":
-            ydl_opts = {
-                'format': f"{mp3_format}",
-                'outtmpl': os.path.join(download_folder, '%(playlist)s', '%(title)s.%(ext)s'),
-                'postprocessors': [{
-                    'key': 'FFmpegExtractAudio',
-                    'preferredcodec': 'mp3',
-                    'preferredquality': '192',
-                }],
-                'ffmpeg_location': ffmpeg_path,
-                'progress_hooks': [progress_hook(progress_window)], 
-                'quiet': True
-            }
-        else:
-            ydl_opts = {
-            'format': f"{mp4_format}",
-            'outtmpl': os.path.join(download_folder, '%(playlist)s', '%(title)s.%(ext)s'),
-            'merge_output_format': 'mp4',
-            'ffmpeg_location': ffmpeg_path,
-            'progress_hooks': [progress_hook(progress_window)],
-            'quiet': True
-            }
-
-        with _ExternalYTDLP(ydl_opts) as ydl:
-            ydl.download([playlist_url])
-
-        main_view.after(0, lambda: show_success_message(url_box, format_choice))
-    except Exception as e:
-        error_msg = str(e)
-        if oauth_check_button_var == "True" and any(
-            phrase in error_msg.lower()
-            for phrase in ("oauth", "login required", "sign in", "authentication", "age")
-        ):
-            clear_oauth_linked()
-            log("OAuth2 驗證可能失效，已清除連結狀態；下次下載會重新顯示驗證視窗")
-        log(e)
-        main_view.after(0, lambda: show_error_message(error_msg))
-    finally:
-        main_view.after(0, lambda: url_box.delete(0, END))
-        main_view.after(0, progress_window.destroy)
-        on_complete_callback()
-
-
-
-
-def download_channel_videos(channel_url, format_choice, progress_window, on_complete_callback, url_box, ffmpeg_path, mp3_format, mp4_format, download_folder, oauth_check_button_var):
-    log(f"頻道下載開始：模式={'OAuth2' if oauth_check_button_var == 'True' else '一般 yt-dlp'}，格式={format_choice}，網址={channel_url}")
-    try:
-        if oauth_check_button_var == "True":
-            _download_oauth_collection(channel_url, format_choice, progress_window, ffmpeg_path, download_folder, "channel")
-            main_view.after(0, lambda: show_success_message(url_box, format_choice))
-            return
-        channel_outtmpl = os.path.join(download_folder, '%(uploader)s', '%(title)s.%(ext)s')
-        
-        archive_file_path = os.path.join(download_folder, 'downloaded_archive.txt')
-
-        if format_choice == "mp3":
-            ydl_opts = {
-                'format': f"{mp3_format}",
-                'outtmpl': channel_outtmpl,
-                'postprocessors': [{
-                    'key': 'FFmpegExtractAudio',
-                    'preferredcodec': 'mp3',
-                    'preferredquality': '192',
-                }],
-                'ffmpeg_location': ffmpeg_path,
-                'progress_hooks': [progress_hook(progress_window)],
-                'quiet': False,
-                'download_archive': archive_file_path 
-            }
-        else:
-            ydl_opts = {
-                'format': f"{mp4_format}",
-                # 專門用於頻道的輸出模板
-                'outtmpl': channel_outtmpl,
-                'merge_output_format': 'mp4',
-                'ffmpeg_location': ffmpeg_path,
-                'progress_hooks': [progress_hook(progress_window)],
-                'quiet': False,
-                'download_archive': archive_file_path 
-            }
-
-        with _ExternalYTDLP(ydl_opts) as ydl:
-            ydl.download([channel_url])
-
-        main_view.after(0, lambda: show_success_message(url_box, format_choice))
-    except Exception as e:
-        error_msg = str(e)
-        if oauth_check_button_var == "True" and any(
-            phrase in error_msg.lower()
-            for phrase in ("oauth", "login required", "sign in", "authentication", "age")
-        ):
-            clear_oauth_linked()
-            log("OAuth2 驗證可能失效，已清除連結狀態；下次下載會重新顯示驗證視窗")
-        log(e)
-        main_view.after(0, lambda: show_error_message(error_msg))
-    finally:
-        main_view.after(0, lambda: url_box.delete(0, END))
-        main_view.after(0, progress_window.destroy)
-        on_complete_callback()
-
-
-
-
-def progress_hook(progress_window):
-    last_filename = {"value": "解析中..."}
-    last_eta = {"value": "正在尋找..."}
-
-    def hook(d):
-        status = d.get('status')
-        if status == 'downloading':
-            progress_percent_str = clean_ansi_codes(str(d.get('_percent_str', '0%')))
-            try:
-                progress_percent = float(progress_percent_str.strip('%'))
-            except (ValueError, TypeError):
-                progress_percent = 0
-            incoming_filename = d.get('filename')
-            if incoming_filename:
-                last_filename['value'] = os.path.basename(str(incoming_filename))
-            eta_value = d.get('eta')
-            if eta_value is not None:
-                last_eta['value'] = format_eta(eta_value)
-            log(f"進度 UI 更新：{progress_percent:.1f}% ，檔案={last_filename['value']}，ETA={last_eta['value']}")
-
-            progress_window.after(0, lambda: progress_window.set_progress(progress_percent))
-            progress_window.after(0, lambda: progress_window.set_filename(last_filename['value']))
-            progress_window.after(0, lambda: progress_window.set_eta(last_eta['value']))
-        elif status == 'finished':
-            log(f"進度 UI 完成：檔案={last_filename['value']}，進入合併階段")
-            progress_window.after(0, lambda: progress_window.set_progress(100))
-            progress_window.after(0, lambda: progress_window.set_filename("下載完成"))
-            progress_window.after(0, lambda: progress_window.set_eta("合併中..."))
-    return hook
+KIND_VIDEO = "video"
+KIND_PLAYLIST = "playlist"
+KIND_CHANNEL = "channel"
 
 
 def is_single_video_url(url: str) -> bool:
-    """依 yt-dlp 常見分流邏輯判斷是否為指定單支影片。"""
+    """有 v= 參數，或是 /shorts/、/embed/ 路徑。"""
     try:
         parsed = urlsplit(url)
         query = dict(parse_qsl(parsed.query, keep_blank_values=True))
@@ -930,126 +102,491 @@ def is_playlist_url(url: str) -> bool:
 
 
 def is_youtube_channel_url(url: str) -> bool:
+    """/@handle、/user/、/channel/、/c/ 開頭的 youtube.com 網址。"""
     try:
-        # 1. 解析網址
         parsed_url = urlparse(url)
-        path_segments = [s for s in parsed_url.path.split('/') if s]
-
-        # 2. 檢查網域是否為 youtube
-        if 'youtube.com' not in parsed_url.netloc:
+        if "youtube.com" not in parsed_url.netloc:
             return False
-
-        # 3. 檢查路徑結構
-        if not path_segments:
+        segments = [s for s in parsed_url.path.split("/") if s]
+        if not segments:
             return False
-            
-        # 檢查新版 Handle (例如: /@Gemini)
-        if path_segments[0].startswith('@'):
-            return True
-        
-        # 檢查舊版關鍵字 (例如: /user/..., /channel/..., /c/...)
-        channel_keywords = ['user', 'channel', 'c']
-        if path_segments[0].lower() in channel_keywords:
-            return True
-            
-        return False
-        
+        return segments[0].startswith("@") or segments[0].lower() in {"user", "channel", "c"}
     except Exception:
-        # 處理無效的網址格式
         return False
 
-is_downloading = False
 
-def on_download_button_click(cook, url_box, dropdown_menu, ffmpeg_path, first_open, mp3_format, mp4_format, download_folder,check_button_var, oauth_check_button_var):
-    global is_downloading
-    
-    if first_open != 1:
-        first_open = 1
-        log(first_open)
-        return
+def classify_url(url: str) -> tuple:
+    """回傳 (類型, 要交給 yt-dlp 的網址)。
+
+    順序很重要：watch?v=...&list=... 仍視為單一影片，只下載指定那部。
+    """
+    url = url.strip()
+    if is_youtube_channel_url(url):
+        return KIND_CHANNEL, url
+    if is_single_video_url(url):
+        return KIND_VIDEO, remove_playlist_parameters(url)
+    if is_playlist_url(url):
+        return KIND_PLAYLIST, url
+    return KIND_VIDEO, url
+
+
+# --- 下載工作 ---
+
+STATUS_SUCCESS = "success"
+STATUS_PARTIAL = "partial"      # 清單/頻道中有部分影片失敗
+STATUS_CANCELLED = "cancelled"
+STATUS_PAUSED = "paused"        # 暫停：保留 .part，之後可從中斷處繼續
+STATUS_FAILED = "failed"
+
+SUBTITLE_LANGS = "zh-Hant,zh-TW,zh-HK,zh-Hans,zh-CN,zh,en"
+
+
+@dataclass
+class DownloadRequest:
+    url: str
+    media: str                      # "mp4" 或 "mp3"
+    folder: str
+    video_format: str = config.VIDEO_QUALITY_FORMATS["最高畫質"]
+    ffmpeg_path: str = config.FFMPEG_PATH
+    use_oauth: bool = False
+    subtitles: bool = False         # 下載中文/英文字幕（僅 mp4）
+    title: str = ""                 # 預覽取得的標題，顯示用
+    kind: str = ""                  # 空字串 = 自動判斷
+
+    def __post_init__(self):
+        if not self.kind:
+            self.kind, self.url = classify_url(self.url)
+
+
+@dataclass
+class Progress:
+    percent: float = 0.0
+    filename: str = ""
+    eta: object = None              # 秒數，未知時為 None
+    speed: object = None            # bytes/s，未知時為 None
+    item_index: int = 0             # 清單/頻道：目前第幾部（從 1 開始）
+    item_count: int = 0             # 清單/頻道：總共幾部
+    stage: str = "解析中"           # 解析中 / 下載中 / 合併中 / 轉檔中
+
+
+@dataclass
+class DownloadResult:
+    status: str
+    request: DownloadRequest
+    errors: list = field(default_factory=list)
+    completed: int = 0              # 成功完成的檔案數
+    skipped: int = 0                # 已下載過而略過的數量
+    files: list = field(default_factory=list)   # 實際產生（或已存在）的檔案
+    warnings: list = field(default_factory=list)
+
+    @property
+    def message(self) -> str:
+        return self.errors[-1] if self.errors else ""
+
+
+class DownloadCancelled(Exception):
+    """使用者取消下載。"""
+
+
+def build_command(request: DownloadRequest) -> list:
+    """依下載請求組出 yt-dlp 指令（不含網址）。"""
+    command = [
+        config.YT_DLP_PATH,
+        # 輸出改為 UTF-8；否則中文 Windows 會用 Big5 輸出，中文檔名讀進來變亂碼
+        "--encoding", "utf-8",
+        "--newline",
+        "--progress",
+        "--progress-template", "download:%(progress)j",
+        "--ffmpeg-location", request.ffmpeg_path,
+    ] + js_runtime_args()
+
+    if request.kind == KIND_PLAYLIST:
+        output = os.path.join(request.folder, "%(playlist)s", "%(title)s.%(ext)s")
+    elif request.kind == KIND_CHANNEL:
+        output = os.path.join(request.folder, "%(uploader)s", "%(title)s.%(ext)s")
+        command += ["--download-archive", os.path.join(request.folder, "downloaded_archive.txt")]
     else:
+        output = os.path.join(request.folder, "%(title)s.%(ext)s")
+    command += ["--output", output]
 
-        if not os.path.exists(ffmpeg_path):
-            messagebox.showerror("錯誤", f"找不到 FFmpeg 路徑: {ffmpeg_path}")
-            log(f"找不到 FFmpeg 路徑: {ffmpeg_path}")
-            return  # 停止執行
+    # 清單/頻道遇到單部失敗（私人、已刪除）時繼續下載其他影片
+    if request.kind in (KIND_PLAYLIST, KIND_CHANNEL):
+        command.append("--ignore-errors")
 
-        if oauth_check_button_var == "True" and not is_oauth_linked():
-            oauth_cancel_event.clear()
-            oauth_complete_event.clear()
-            log("OAuth2 尚未連結，顯示裝置驗證視窗")
-            show_oauth_device_window(cook)
-        elif oauth_check_button_var == "True":
-            oauth_cancel_event.clear()
-            oauth_complete_event.clear()
-            log("OAuth2 已連結，略過裝置驗證視窗")
+    if request.media == "mp3":
+        command += [
+            "--format", config.AUDIO_FORMAT,
+            "--extract-audio", "--audio-format", "mp3", "--audio-quality", "192",
+        ]
+    else:
+        command += [
+            "--format", request.video_format, "--merge-output-format", "mp4",
+            # 同畫質、同幀率時優先 H.264 + AAC：Windows 內建播放器、舊電腦與手機都能播。
+            # 1440p 以上 YouTube 只提供 VP9/AV1，仍會選最高畫質。
+            "--format-sort", "res,fps,vcodec:h264,acodec:aac",
+        ]
+        if request.subtitles:
+            command += ["--write-subs", "--sub-langs", SUBTITLE_LANGS,
+                        "--convert-subs", "srt", "--embed-subs"]
 
-        if is_downloading:
-            messagebox.showinfo("提示", "已有下載正在進行，請稍候完成後再試！")
-            return
-        
-        url = url_box.get()
-        format_choice = dropdown_menu.get()
+    return command
 
-        # 檢查是否選擇了格式
-        if format_choice == "選擇格式":
-            messagebox.showwarning("警告", "請選擇下載格式")
-            return
-        log(f"下載資料夾:{download_folder}")
-        if download_folder is None:
-                download_folder = os.path.join(os.path.expanduser("~"), "Desktop", "youtube下載")
-        
-        if download_folder is not os.path.exists(download_folder):
-            
+
+class CookieCopy:
+    """有效的 cookie.txt → 複製一份暫存檔給 yt-dlp 使用（年齡限制、會員影片）。
+
+    yt-dlp 結束時會把 cookie 寫回檔案；同時有多個下載或預覽時，
+    直接共用 cookie.txt 可能互相覆蓋而損毀，所以每個 yt-dlp 各用一份副本，
+    原本的 cookie.txt 永遠不會被修改。用完自動刪除。
+    """
+
+    def __enter__(self):
+        self.path = None
+        source = config.cookie_file()
+        if source:
+            handle, self.path = tempfile.mkstemp(prefix="downloader_cookie_", suffix=".txt")
+            os.close(handle)
+            shutil.copyfile(source, self.path)
+        return self
+
+    @property
+    def args(self) -> list:
+        return ["--cookies", self.path] if self.path else []
+
+    def __exit__(self, *exc):
+        if self.path:
             try:
-                os.makedirs(download_folder, exist_ok=True)
-                log(f"成功創建下載資料夾: {download_folder}")
+                os.remove(self.path)
+            except OSError:
+                pass
+        return False
 
-            except OSError as e:
-                log(f"錯誤：無法創建下載資料夾 '{download_folder}'。請檢查路徑和權限。錯誤訊息: {e}")
+
+_ITEM_RE = re.compile(r"Downloading (?:item|video) (\d+) of (\d+)")
+_DESTINATION_RE = re.compile(r"\[download\] Destination: (.+)$")
+_MERGE_RE = re.compile(r'\[Merger\] Merging formats into "(.+)"')
+_AUDIO_RE = re.compile(r"\[ExtractAudio\] Destination: (.+)$")
+_ALREADY_RE = re.compile(r"has already been (?:downloaded|recorded in the archive)")
+_ALREADY_PATH_RE = re.compile(r"\[download\] (.+) has already been downloaded")
+_PERCENT_RE = re.compile(r"(\d+(?:\.\d+)?)%")
+_FORMAT_ID_RE = re.compile(r"\.f\d+(?=\.[^.]+$)")
+
+
+class DownloadJob:
+    """一個下載工作。start() 在背景執行緒執行，cancel() 可隨時中止。
+
+    on_progress(Progress) 與 on_done(DownloadResult) 都在背景執行緒被呼叫，
+    介面層需自行用 root.after 交回主執行緒。
+    """
+
+    UI_UPDATE_INTERVAL = 0.15   # 秒；避免每一行輸出都刷新介面
+
+    def __init__(self, request: DownloadRequest, on_progress=None, on_done=None):
+        self.request = request
+        self.on_progress = on_progress or (lambda progress: None)
+        self.on_done = on_done or (lambda result: None)
+        self.progress = Progress()
+        self._cancel_event = threading.Event()
+        self._process = None
+        self._thread = None
+        self._last_ui_update = 0.0
+        self._last_logged_percent = -25.0
+        self._finished_stems = set()
+        self._partial_files = set()     # 下載中的 .part 檔，取消時刪除
+        self._output_paths = []         # 可能的成品路徑，結束時只留下實際存在的
+        self._pause_requested = False
+
+    # --- 對外介面 ---
+
+    def start(self):
+        self._thread = threading.Thread(target=self._run, name="DownloadJob", daemon=True)
+        self._thread.start()
+
+    def cancel(self):
+        if self._cancel_event.is_set():
+            return
+        log("使用者取消下載")
+        self._cancel_event.set()
+        self._kill_process()
+
+    def pause(self):
+        """停止下載但保留 .part 檔；之後用同一個 request 建立新工作即可續傳。"""
+        if self._cancel_event.is_set():
+            return
+        log("使用者暫停下載")
+        self._pause_requested = True
+        self._cancel_event.set()
+        self._kill_process()
+
+    @property
+    def cancelled(self) -> bool:
+        return self._cancel_event.is_set()
+
+    def raise_if_cancelled(self):
+        if self.cancelled:
+            raise DownloadCancelled()
+
+    def report(self, force=False, **changes):
+        """更新進度並（節流後）通知介面。OAuth 模式也透過這裡回報。"""
+        for key, value in changes.items():
+            setattr(self.progress, key, value)
+        now = time.monotonic()
+        if force or now - self._last_ui_update >= self.UI_UPDATE_INTERVAL:
+            self._last_ui_update = now
+            snapshot = Progress(**vars(self.progress))
+            try:
+                self.on_progress(snapshot)
+            except Exception as error:
+                log(f"進度回呼發生錯誤: {error}")
+
+    # --- 內部流程 ---
+
+    def _run(self):
+        request = self.request
+        log(f"開始下載：類型={request.kind}，格式={request.media}，"
+            f"模式={'OAuth2' if request.use_oauth else 'yt-dlp'}，網址={request.url}")
+        try:
+            os.makedirs(request.folder, exist_ok=True)
+            if request.use_oauth:
+                from . import oauth
+                result = oauth.run_job(self)
+            else:
+                result = self._run_yt_dlp()
+        except DownloadCancelled:
+            result = DownloadResult(STATUS_CANCELLED, request)
+        except Exception as error:
+            log(f"下載失敗: {error}")
+            result = DownloadResult(STATUS_FAILED, request, errors=[str(error)])
+
+        if self._pause_requested:
+            result.status = STATUS_PAUSED
+        elif self.cancelled:
+            result.status = STATUS_CANCELLED
+        log(f"下載結束：狀態={result.status}，完成={result.completed}，略過={result.skipped}，錯誤={len(result.errors)}")
+        try:
+            self.on_done(result)
+        except Exception as error:
+            log(f"完成回呼發生錯誤: {error}")
+
+    def _run_yt_dlp(self) -> DownloadResult:
+        request = self.request
+        if not os.path.isfile(config.YT_DLP_PATH):
+            raise FileNotFoundError(f"找不到 yt-dlp.exe：{config.YT_DLP_PATH}")
+        if not os.path.isfile(request.ffmpeg_path):
+            raise FileNotFoundError(f"找不到 FFmpeg：{request.ffmpeg_path}")
+
+        result = self._run_yt_dlp_once(request)
+        # 字幕下載常被 YouTube 限制（HTTP 429）；字幕失敗時改成不下載字幕再試一次
+        if (result.status == STATUS_FAILED and request.subtitles and not self.cancelled
+                and any("subtitle" in error.lower() for error in result.errors)):
+            log("字幕下載失敗，改為不下載字幕重新嘗試")
+            from dataclasses import replace
+            retry = self._run_yt_dlp_once(replace(request, subtitles=False))
+            retry.request = request
+            retry.warnings.append("字幕下載失敗，已改為只下載影片")
+            result = retry
+        return result
+
+    def _run_yt_dlp_once(self, request) -> DownloadResult:
+        with CookieCopy() as cookies:
+            return self._run_command(request, build_command(request) + cookies.args + [request.url])
+
+    def _run_command(self, request, command) -> DownloadResult:
+        log(f"yt-dlp 指令：{' '.join(command[1:])}")  # 只含 cookie 檔路徑，不含內容
+        env = dict(os.environ, PYTHONIOENCODING="utf-8")
+
+        self.raise_if_cancelled()
+        self._process = subprocess.Popen(
+            command,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+            text=True, encoding="utf-8", errors="replace",
+            creationflags=_CREATE_NO_WINDOW, env=env,
+        )
+        # 啟動與取消可能同時發生：程序已建立但 cancel() 當時還拿不到它
+        if self.cancelled:
+            self._kill_process()
+
+        result = DownloadResult(STATUS_SUCCESS, request)
+        self.report(force=True, stage="解析中")
+        for line in self._process.stdout:
+            self._handle_line(line.rstrip("\r\n"), result)
+        return_code = self._process.wait()
+        self._process = None
+
+        result.files = self._existing_outputs()
+        if self._pause_requested:
+            result.status = STATUS_PAUSED
+        elif self.cancelled:
+            result.status = STATUS_CANCELLED
+            self._remove_partial_files()
+        elif return_code == 0:
+            result.status = STATUS_SUCCESS
+        elif result.errors and (result.completed or result.skipped):
+            result.status = STATUS_PARTIAL
+        else:
+            result.status = STATUS_FAILED
+            if not result.errors:
+                result.errors.append(f"yt-dlp 結束代碼 {return_code}")
+        return result
+
+    def _handle_line(self, line: str, result: DownloadResult):
+        if not line:
+            return
+
+        payload = line[len("download:"):] if line.startswith("download:") else line
+        if payload.startswith("{"):
+            try:
+                data = json.loads(payload)
+            except ValueError:
+                data = None
+            if isinstance(data, dict):
+                self._handle_progress_json(data, result)
                 return
 
-        if url:
-            cook.update()
-            progress_window = DownloadProgressWindow(cook)
-            progress_window.update()
-            is_downloading = True  # 標記下載中
+        if line.startswith("ERROR:"):
+            message = line[len("ERROR:"):].strip()
+            result.errors.append(message)
+            log(f"yt-dlp 錯誤：{message}")
+            return
+        if line.startswith("WARNING:"):
+            log(f"yt-dlp 警告：{line[len('WARNING:'):].strip()}")
+            return
 
-            def on_complete_callback():  # 下載完成後重置狀態
-                global is_downloading
-                is_downloading = False
+        match = _ITEM_RE.search(line)
+        if match:
+            self.report(force=True, item_index=int(match.group(1)), item_count=int(match.group(2)),
+                        percent=0.0, eta=None, speed=None, stage="解析中")
+            return
+        match = _DESTINATION_RE.search(line)
+        if match:
+            self._output_paths.append(match.group(1))
+            self._last_logged_percent = -25.0
+            self.report(force=True, filename=os.path.basename(match.group(1)), stage="下載中")
+            return
+        match = _MERGE_RE.search(line)
+        if match:
+            self._output_paths.append(match.group(1))
+            self._mark_finished(match.group(1), result)
+            self.report(force=True, percent=100.0, filename=os.path.basename(match.group(1)), stage="合併中")
+            return
+        match = _AUDIO_RE.search(line)
+        if match:
+            self._output_paths.append(match.group(1))
+            self._mark_finished(match.group(1), result)
+            self.report(force=True, percent=100.0, filename=os.path.basename(match.group(1)), stage="轉檔中")
+            return
+        if _ALREADY_RE.search(line):
+            result.skipped += 1
+            match = _ALREADY_PATH_RE.search(line)
+            if match:
+                self._output_paths.append(match.group(1))
+            return
 
-        
-            if is_youtube_channel_url(url):
-                if check_button_var == "True":
-                    result = messagebox.askyesno(
-                        title="操作確認", 
-                        message="輸入的是頻道網址，是否要繼續執行下載操作？\n這可能會花費一段時間且下載時無法取消!\n如不想看到此訊息可在設定中關閉此提示。"
-                    )
-                    if result:
-                        log("使用者點擊了「是」/Yes，繼續執行操作...")
-                        Thread(target=download_channel_videos, args=(url, format_choice, progress_window, on_complete_callback, url_box, ffmpeg_path, mp3_format, mp4_format, download_folder, oauth_check_button_var)).start()
-                    else:
-                        log("使用者點擊了「否」/No，取消操作。")
-                        progress_window.destroy()
-                        is_downloading = False
-                        return  
-                else:
-                    Thread(target=download_channel_videos, args=(url, format_choice, progress_window, on_complete_callback, url_box, ffmpeg_path, mp3_format, mp4_format, download_folder, oauth_check_button_var)).start()
+    def _existing_outputs(self) -> list:
+        """實際存在的成品檔案（排除 .part 與 .f137 之類的中間檔）。"""
+        files = []
+        for path in self._output_paths:
+            if path.endswith((".part", ".ytdl")) or _FORMAT_ID_RE.search(os.path.basename(path)):
+                continue
+            if os.path.isfile(path) and path not in files:
+                files.append(path)
+        return files
 
-            elif is_single_video_url(url):
-                # 必須先判斷 v=；watch?v=...&list=... 仍然只下載指定影片。
-                single_video_url = remove_playlist_parameters(url)
-                log(f"URL 判定為單一影片，移除播放清單參數後：{single_video_url}")
-                Thread(target=download_video, args=(single_video_url, format_choice, progress_window, on_complete_callback, url_box, ffmpeg_path, mp3_format, mp4_format, download_folder, oauth_check_button_var)).start()
-            elif is_playlist_url(url):
-                log(f"URL 判定為播放清單：{url}")
-                Thread(target=download_playlist, args=(url, format_choice, progress_window, on_complete_callback, url_box, ffmpeg_path, mp3_format, mp4_format, download_folder, oauth_check_button_var)).start()
-            else:
-                log(f"URL 未匹配特殊類型，按單一影片處理：{url}")
-                Thread(target=download_video, args=(url, format_choice, progress_window, on_complete_callback, url_box, ffmpeg_path, mp3_format, mp4_format, download_folder, oauth_check_button_var)).start()
+    def _mark_finished(self, path: str, result: DownloadResult):
+        """影片與音訊分開下載時會各完成一次；以去掉 .f137 等格式代號的檔名計數。"""
+        stem = os.path.splitext(_FORMAT_ID_RE.sub("", os.path.basename(str(path))))[0]
+        self._finished_stems.add(stem)
+        result.completed = len(self._finished_stems)
+
+    def _handle_progress_json(self, data: dict, result: DownloadResult):
+        status = data.get("status")
+        tmpfilename = data.get("tmpfilename")
+        if tmpfilename and status == "downloading":
+            self._partial_files.add(str(tmpfilename))
+        filename = data.get("filename") or tmpfilename or ""
+        if filename:
+            filename = os.path.basename(str(filename))
+
+        if status == "finished":
+            if filename:
+                self._mark_finished(filename, result)
+            self.report(force=True, percent=100.0, eta=0, filename=filename or self.progress.filename)
+            return
+        if status != "downloading":
+            return
+
+        downloaded = data.get("downloaded_bytes") or 0
+        total = data.get("total_bytes") or data.get("total_bytes_estimate")
+        if total:
+            percent = downloaded * 100.0 / total
         else:
-            messagebox.showwarning("警告", "請輸入有效的網址")
-            url_box.delete(0, END)  # 清空輸入框
+            match = _PERCENT_RE.search(str(data.get("_percent_str", "")))
+            percent = float(match.group(1)) if match else 0.0
+        percent = max(0.0, min(percent, 100.0))
+
+        if percent >= self._last_logged_percent + 25:
+            self._last_logged_percent = percent
+            log(f"進度 {percent:.0f}%：{filename or self.progress.filename}")
+
+        self.report(percent=percent, eta=data.get("eta"), speed=data.get("speed"),
+                    filename=filename or self.progress.filename, stage="下載中")
+
+    def discard_partial_files(self):
+        """暫停後又取消時，由佇列呼叫以刪除 .part。"""
+        self._remove_partial_files()
+
+    def _remove_partial_files(self):
+        for path in self._partial_files:
+            for candidate in (path, path + ".ytdl"):
+                if candidate.endswith((".part", ".ytdl")) and os.path.exists(candidate):
+                    try:
+                        os.remove(candidate)
+                        log(f"已刪除未完成的檔案：{os.path.basename(candidate)}")
+                    except OSError as error:
+                        log(f"無法刪除未完成的檔案 {candidate}: {error}")
+
+    def _kill_process(self):
+        process = self._process
+        if process is None or process.poll() is not None:
+            return
+        # yt-dlp 會再啟動 ffmpeg，必須連同子程序一起結束
+        try:
+            subprocess.run(
+                ["taskkill", "/PID", str(process.pid), "/T", "/F"],
+                capture_output=True, creationflags=_CREATE_NO_WINDOW, timeout=10,
+            )
+        except (OSError, subprocess.SubprocessError):
+            try:
+                process.kill()
+            except OSError:
+                pass
 
 
+# --- 顯示用的格式化工具 ---
+
+def format_eta(eta_seconds) -> str:
+    if eta_seconds is None:
+        return "計算中…"
+    try:
+        eta_seconds = max(0, int(float(eta_seconds)))
+    except (TypeError, ValueError):
+        return "計算中…"
+    hours, remainder = divmod(eta_seconds, 3600)
+    minutes, seconds = divmod(remainder, 60)
+    if hours:
+        return f"{hours}小時{minutes}分{seconds}秒"
+    if minutes:
+        return f"{minutes}分{seconds}秒"
+    return f"{seconds}秒"
+
+
+def format_speed(speed) -> str:
+    try:
+        speed = float(speed)
+    except (TypeError, ValueError):
+        return ""
+    for unit in ("B/s", "KB/s", "MB/s", "GB/s"):
+        if speed < 1024 or unit == "GB/s":
+            return f"{speed:.1f} {unit}" if unit != "B/s" else f"{speed:.0f} {unit}"
+        speed /= 1024
+    return ""
