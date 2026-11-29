@@ -9,7 +9,6 @@
         download_queue.py 下載佇列
         info.py          下載前預覽
         history.py       下載紀錄
-        local_server.py  本機接收端（瀏覽器擴充插件傳網址、匯出 cookie）
         oauth.py         OAuth2 下載（尚未開放）
         renew.py         程式與外部工具更新
         word.py          Word ⇄ PDF
@@ -36,10 +35,9 @@ if __name__ == "__main__" and not single_instance.acquire():
 import requests  # noqa: F401  (renew / oauth 使用)
 
 from modules.log import logger  # type: ignore
-from modules import download, local_server, media_convert, renew, word  # type: ignore
+from modules import download, media_convert, renew, word  # type: ignore
 
 download.download_set_logger(logger)
-local_server.server_set_logger(logger)
 word.word_set_logger(logger)
 media_convert.media_set_logger(logger)
 renew.renew_set_logger(logger)

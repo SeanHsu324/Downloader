@@ -1,0 +1,207 @@
+'''下載清單頁：排隊中與進行中的下載。'''
+
+import os
+import subprocess
+from tkinter import messagebox
+
+import customtkinter as ctk
+
+from modules import download as engine  # type: ignore
+from modules import download_queue as dq  # type: ignore
+from modules.download import format_eta, format_speed  # type: ignore
+from ui import theme as t
+from ui.errors import explain_error
+from ui.widgets import Page, ToolTip, icon_button
+
+
+def open_folder(path, select_file=None):
+    """在檔案總管中開啟資料夾；有檔案時直接選取該檔案。"""
+    try:
+        if select_file and os.path.isfile(select_file):
+            subprocess.Popen(["explorer", "/select,", os.path.normpath(select_file)])
+        elif path and os.path.isdir(path):
+            os.startfile(path)
+        else:
+            messagebox.showwarning("找不到資料夾", f"資料夾不存在：\n{path}")
+    except OSError as error:
+        messagebox.showerror("錯誤", f"無法開啟資料夾：{error}")
+
+
+def describe_item(item) -> tuple:
+    """回傳 (狀態文字, 進度 0~1, 詳細說明或 None)。"""
+    progress = item.progress
+    state = item.state
+    if state == dq.WAITING:
+        return "等待中", progress.percent / 100, None
+    if state == dq.RUNNING:
+        parts = []
+        if progress.item_count:
+            parts.append(f"第 {progress.item_index}/{progress.item_count} 部")
+        parts.append(f"{progress.stage} {progress.percent:.0f}%")
+        if progress.stage == "下載中":
+            speed = format_speed(progress.speed)
+            if speed:
+                parts.append(speed)
+            if progress.eta is not None:
+                parts.append(f"剩 {format_eta(progress.eta)}")
+        return "　·　".join(parts), progress.percent / 100, None
+    if state == dq.PAUSING:
+        return "暫停中…", progress.percent / 100, None
+    if state == dq.PAUSED:
+        return f"已暫停　{progress.percent:.0f}%", progress.percent / 100, None
+    if state == dq.CANCELLING:
+        return "取消中…", progress.percent / 100, None
+    if state == dq.CANCELLED:
+        return "已取消", 0, None
+
+    result = item.result
+    if state == dq.DONE:
+        text = "✓ 完成"
+        if result and result.skipped:
+            text += f"（{result.skipped} 部已存在，略過）"
+        if result and result.warnings:
+            text += f"　⚠ {result.warnings[0]}"
+        return text, 1, None
+    title, detail = explain_error(result.message if result else "")
+    if state == dq.PARTIAL:
+        return f"◐ 部分完成：{len(result.errors)} 部失敗（{title}）", 1, detail
+    return f"✗ {title}　（滑鼠移到這裡看原因）", 0, detail
+
+
+class QueueRow(ctk.CTkFrame):
+    def __init__(self, master, page, item):
+        super().__init__(master, fg_color=t.ROW_BG, corner_radius=10)
+        self.page = page
+        self.item = item
+        self.detail = None
+        self.grid_columnconfigure(0, weight=1)
+
+        kind = {engine.KIND_PLAYLIST: "播放清單", engine.KIND_CHANNEL: "頻道"}.get(item.request.kind)
+        media = "MP3" if item.request.media == "mp3" else "MP4"
+        self.title_label = ctk.CTkLabel(self, text=item.title, anchor="w", font=t.FONT_H2)
+        self.title_label.grid(row=0, column=0, sticky="ew", padx=(14, 8), pady=(10, 0))
+        self.tag_label = ctk.CTkLabel(self, text=f"{media}" + (f" · {kind}" if kind else ""), font=t.FONT_SMALL,
+                                      text_color=t.MUTED_TEXT, anchor="w")
+        self.tag_label.grid(row=1, column=0, sticky="ew", padx=14)
+
+        buttons = ctk.CTkFrame(self, fg_color="transparent")
+        buttons.grid(row=0, column=1, rowspan=2, padx=(0, 12), pady=(10, 0), sticky="ne")
+        self.toggle_button = icon_button(buttons, page.theme, t.Icon.PAUSE, self._toggle, lambda: self._toggle_tip())
+        self.toggle_button.pack(side="left", padx=2)
+        self.remove_button = icon_button(buttons, page.theme, t.Icon.CANCEL, self._cancel_or_remove,
+                                         lambda: "移除" if self.item.state in dq.FINISHED_STATES else "取消下載")
+        self.remove_button.pack(side="left", padx=2)
+        icon_button(buttons, page.theme, t.Icon.FOLDER, self._open, "開啟資料夾").pack(side="left", padx=2)
+
+        self.bar = page.theme.progress(ctk.CTkProgressBar(self, height=8))
+        self.bar.set(0)
+        self.bar.grid(row=2, column=0, columnspan=2, sticky="ew", padx=14, pady=(8, 0))
+        self.status_label = ctk.CTkLabel(self, text="", anchor="w", font=t.FONT_SMALL, text_color=t.MUTED_TEXT)
+        self.status_label.grid(row=3, column=0, columnspan=2, sticky="ew", padx=14, pady=(2, 8))
+        ToolTip(self.status_label, lambda: self.detail)
+        self.bind("<Configure>", lambda e: self.title_label.configure(wraplength=max(200, e.width - 170)))
+        self.refresh()
+
+    def refresh(self):
+        if self.title_label.cget("text") != self.item.title:
+            self.title_label.configure(text=self.item.title)
+        text, value, self.detail = describe_item(self.item)
+        self.status_label.configure(text=text)
+        self.bar.set(max(0.0, min(value, 1.0)))
+        state = self.item.state
+        if state in (dq.RUNNING, dq.WAITING):
+            self.toggle_button.configure(text=t.Icon.PAUSE, state="normal")
+        elif state in (dq.PAUSED, dq.FAILED, dq.PARTIAL, dq.CANCELLED):
+            self.toggle_button.configure(text=t.Icon.PLAY if state == dq.PAUSED else t.Icon.RETRY, state="normal")
+        else:
+            self.toggle_button.configure(state="disabled")
+        self.remove_button.configure(state="disabled" if state in (dq.PAUSING, dq.CANCELLING) else "normal")
+
+    def _toggle_tip(self):
+        state = self.item.state
+        if state in (dq.RUNNING, dq.WAITING):
+            return "暫停"
+        return "繼續下載" if state == dq.PAUSED else "重新下載"
+
+    def _toggle(self):
+        queue = self.page.app.queue
+        if self.item.state in (dq.RUNNING, dq.WAITING):
+            queue.pause(self.item)
+        else:
+            queue.resume(self.item)
+
+    def _cancel_or_remove(self):
+        queue = self.page.app.queue
+        if self.item.state in dq.FINISHED_STATES:
+            queue.remove(self.item)
+        elif messagebox.askyesno("取消下載", f"確定要取消下載嗎？\n\n{self.item.title}"):
+            queue.cancel(self.item)
+
+    def _open(self):
+        files = self.item.result.files if self.item.result else []
+        open_folder(self.item.request.folder, files[0] if len(files) == 1 else None)
+
+
+class QueuePage(Page):
+    title = "下載清單"
+    subtitle = "暫停後繼續會從中斷處接著下載"
+
+    def __init__(self, app):
+        super().__init__(app)
+        self.rows = {}
+
+        for text, command in (("清除已完成", app.queue.clear_finished),
+                              ("全部繼續", self._resume_all), ("全部暫停", self._pause_all)):
+            icon_button(self.actions, self.theme, None, command, text=text, size=32,
+                        accent=False).pack(side="right", padx=(6, 0))
+
+        self.summary_label = ctk.CTkLabel(self.body, text="", anchor="w", font=t.FONT_SMALL, text_color=t.MUTED_TEXT)
+        self.summary_label.pack(fill="x", pady=(0, 6))
+        self.list = ctk.CTkScrollableFrame(self.body, fg_color="transparent")
+        self.list.pack(fill="both", expand=True)
+        self.empty_label = ctk.CTkLabel(self.list, text="目前沒有下載項目\n在「下載」頁貼上網址並按「加入下載」",
+                                        font=t.FONT_BODY, text_color=t.MUTED_TEXT)
+        self.rebuild()
+
+    def _pause_all(self):
+        for item in list(self.app.queue.items):
+            if item.state in (dq.RUNNING, dq.WAITING):
+                self.app.queue.pause(item)
+
+    def _resume_all(self):
+        for item in list(self.app.queue.items):
+            if item.state == dq.PAUSED:
+                self.app.queue.resume(item)
+
+    def on_queue_change(self, item):
+        """佇列回呼（主執行緒）。item 為 None 代表清單結構改變。"""
+        if item is not None and item.id in self.rows and item in self.app.queue.items:
+            self.rows[item.id].refresh()
+            self._update_summary()
+        else:
+            self.rebuild()
+
+    def rebuild(self):
+        items = self.app.queue.items
+        for item_id in list(self.rows):
+            if not any(i.id == item_id for i in items):
+                self.rows.pop(item_id).destroy()
+        for item in items:
+            if item.id not in self.rows:
+                self.rows[item.id] = QueueRow(self.list, self, item)
+                self.rows[item.id].pack(fill="x", pady=4, padx=(0, 6))
+        if items:
+            self.empty_label.pack_forget()
+        else:
+            self.empty_label.pack(pady=60)
+        self._update_summary()
+
+    def _update_summary(self):
+        items = self.app.queue.items
+        if not items:
+            self.summary_label.configure(text="")
+            return
+        count = lambda *states: sum(1 for i in items if i.state in states)
+        self.summary_label.configure(
+            text=f"下載中 {count(dq.RUNNING)}　·　等待 {count(dq.WAITING)}　·　暫停 {count(dq.PAUSED)}"
+                 f"　·　完成 {count(dq.DONE, dq.PARTIAL)}　·　失敗 {count(dq.FAILED)}")

@@ -8,3 +8,13 @@ Cython
 cryptography
 pytubefix
 yt-dlp
+certifi
+charset-normalizer
+idna
+Pillow
+pywin32
+requests
+urllib3
+pyinstaller
+
+tkinterdnd2==0.4.3

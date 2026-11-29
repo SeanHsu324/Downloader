@@ -34,7 +34,8 @@ os.makedirs(output_dir, exist_ok=True)
 
 # --- 解析命令列參數 ---
 # 過濾掉 setuptools 相關參數 (如 build_ext)
-raw_args = [arg for arg in sys.argv[1:] if arg != "build_ext"]
+ASSUME_YES = "--yes" in sys.argv[1:]   # build.py 使用：不詢問，全部重新編譯
+raw_args = [arg for arg in sys.argv[1:] if arg not in ("build_ext", "--yes")]
 
 targets_to_process = []
 
@@ -74,7 +75,7 @@ for mod_name, py_path in targets_to_process:
         os.path.join(output_dir, f"{mod_name}*.so")
     )
 
-    if existing_builds:
+    if existing_builds and not ASSUME_YES:
         print(f"⚠️  模組 [{mod_name}] 已存在於 {output_dir}/ 中。")
         ans = input(f"   是否重新編譯 {mod_name}？(y/N): ").strip().lower()
 

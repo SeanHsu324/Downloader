@@ -19,7 +19,7 @@
 
 - [安裝方式](#%EF%B8%8F%E5%AE%89%E8%A3%9D%E6%96%B9%E5%BC%8F)
 
-- [軟體教學和使用方法](https://sites.google.com/view/yt-to-dowload/%E6%95%99%E5%AD%B8)
+- [軟體教學和使用方法](https://seanhsu324.github.io/Downloader/#showcase)
 
 - [程式碼分享](#程式碼分享)
 
@@ -40,9 +40,13 @@
 單一影片, 
 播放清單, 
 整個頻道
-- 3️⃣ 介面簡單，沒有複雜設定
+- 3️⃣ 最高 4K 畫質；設定 cookie 後也能下載年齡限制影片
 
-- 4️⃣ 可自由更換喜歡的顏色主題
+- 4️⃣ 下載清單（可同時下載、暫停、繼續）、下載前預覽、下載紀錄、字幕
+
+- 5️⃣ 其他工具：PDF ⇄ Word、擷取音訊、轉成 H.264 相容格式
+
+- 6️⃣ 深色 / 淺色模式，可自由更換喜歡的顏色主題
 
 
 
@@ -86,19 +90,13 @@ cookie.txt 僅供本地使用，請勿分享給任何人
 
 #### 📥 安裝步驟
 
-1. 前往
+1. 前往官網 https://seanhsu324.github.io/Downloader/
+或 [Releases](https://github.com/SeanHsu324/Downloader/releases/latest)
+下載 DownloadSetup.exe
 
-https://sites.google.com/view/yt-to-dowload
+2. 雙擊 DownloadSetup.exe，開始自動下載並安裝主程式（預設安裝到 `C:\Downloader`）
 
-或 Releases
-下載 DownloaderSetup.exe
-
-
-
-2. 解壓縮至任意資料夾
-
-
-3. 雙擊 DownloaderSetup.exe，開始自動下載並安裝主程式
+3. 之後有新版本時，程式啟動會提示更新，不需要重新安裝
 
 
 
@@ -178,20 +176,15 @@ module_py/       程式邏輯（打包前編譯成 modules/*.pyd）
 cookie.txt 有內容時，程式會讓 yt-dlp 以登入狀態下載；空白檔則照一般方式下載。
 程式每次都使用暫存副本，**不會修改你的 cookie.txt**。
 
-**方法一：Downloader 擴充插件（最簡單）**
-1. 程式的「設定 → Downloader 擴充插件 → 開啟插件資料夾」
-2. Chrome 開啟 `chrome://extensions`（Edge 為 `edge://extensions`），打開「開發人員模式」→「載入未封裝項目」→ 選擇該資料夾
-3. 在瀏覽器登入 YouTube，Downloader 開著的時候點插件圖示 →「匯出 YouTube cookie 到 Downloader」
+詳細圖文教學：https://seanhsu324.github.io/Downloader/#cookies
 
-插件只讀取 youtube.com 的 cookie，透過 `127.0.0.1:58421` 直接存成安裝資料夾中的 cookie.txt，不會上傳到任何地方；
-cookie.txt 中其他網站的 cookie 會保留。插件也會在 YouTube 頁面右上角加上「⚡ 下載影片」按鈕，一鍵把網址送進程式。
-這個方法讀取的是一般視窗的登入狀態，YouTube 偶爾會更換 cookie；下載年齡限制影片失敗時再按一次匯出即可。
+1. 在 Chrome 線上應用程式商店安裝 [Cookie-Editor](https://chromewebstore.google.com/detail/cookie-editor/hlkenndednhfkekhgcdicdfddnkalmdm)（Edge 也能安裝）
+2. 登入 youtube.com（建議使用非主要帳號），點擴充功能圖示 → Cookie-Editor，第一次使用時允許讀取「這個網站」
+3. 點右下角「Export」→「Netscape」，cookie 會複製到剪貼簿
+4. 程式的「設定 → 開啟安裝資料夾」，把剛才複製的文字貼進 `cookie.txt` 並存檔（第一行應為 `# Netscape HTTP Cookie File`）
+5. 設定頁的 YouTube cookie 顯示「✓ 已設定」即完成
 
-**方法二：手動匯出（yt-dlp 官方建議）**
-1. 開啟瀏覽器的**無痕視窗**，登入 YouTube（建議使用非主要帳號）
-2. 在無痕視窗中開啟 youtube.com，用「Get cookies.txt LOCALLY」等擴充功能匯出 cookie
-3. **立刻關閉無痕視窗**（繼續使用會讓 YouTube 更換 cookie，匯出的檔案就失效）
-4. 把檔案存成安裝資料夾中的 `cookie.txt`（第一行應為 `# Netscape HTTP Cookie File`）
+cookie 的時效很短，下載年齡限制影片失敗時請重新匯出一次；只下載一般影片時可以把 cookie.txt 清空。
 
 > 匯出的檔案中必須包含 `SID`、`SAPISID`、`LOGIN_INFO` 等登入 cookie；只有 `__Secure-3P…` 開頭的不算登入。
 
@@ -244,7 +237,7 @@ python main.py
 
 ## 📖軟體教學和使用方法
 
-👉 https://sites.google.com/view/yt-to-dowload/%E6%95%99%E5%AD%B8
+👉 https://seanhsu324.github.io/Downloader/
 
 
 ---

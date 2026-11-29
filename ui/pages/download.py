@@ -1,0 +1,380 @@
+'''下載頁：輸入（或拖曳）網址 → 自動預覽 → 選格式 → 加入下載清單。'''
+
+import io
+import os
+import re
+import threading
+import tkinter as tk
+from tkinter import filedialog, messagebox
+
+import customtkinter as ctk
+import requests
+from PIL import Image
+
+from modules import config  # type: ignore
+from modules import download as engine  # type: ignore
+from modules import info as info_api  # type: ignore
+from modules.renew import tools_ready  # type: ignore
+from ui import theme as t
+from ui.errors import explain_error
+from ui.widgets import Card, Page, ToolTip, icon_button
+
+THUMB_SIZE = (240, 135)
+PREVIEW_DELAY_MS = 600
+MEDIA_LABELS = {"mp4": "MP4 影片", "mp3": "MP3 音訊"}
+_YOUTUBE_URL_RE = re.compile(r"^https?://([a-z0-9-]+\.)?(youtube\.com|youtu\.be)/\S+$", re.I)
+
+
+def looks_like_youtube_url(text: str) -> bool:
+    return bool(_YOUTUBE_URL_RE.match((text or "").strip()))
+
+
+class DownloadPage(Page):
+    title = "下載影片"
+    subtitle = "支援單一影片、Shorts、播放清單與整個頻道"
+
+    def __init__(self, app):
+        super().__init__(app)
+        self.info = None
+        self._preview_token = 0
+        self._preview_after = None
+        self._last_clipboard = None
+        self._thumb_image = None
+        self._placeholder_image = ctk.CTkImage(
+            light_image=Image.new("RGB", THUMB_SIZE, "#D0D0D0"),
+            dark_image=Image.new("RGB", THUMB_SIZE, "#3A3A3A"), size=THUMB_SIZE)
+
+        body = self.body
+        body.grid_columnconfigure(0, weight=1)
+
+        # --- 網址列 ---
+        url_row = ctk.CTkFrame(body, fg_color="transparent")
+        url_row.grid(row=0, column=0, sticky="ew")
+        url_row.grid_columnconfigure(0, weight=1)
+        self.url_var = tk.StringVar()
+        self.url_box = ctk.CTkEntry(url_row, textvariable=self.url_var, height=44, font=t.FONT_BODY,
+                                    placeholder_text="貼上 YouTube 網址，或直接把網址拖曳到視窗中")
+        self.url_box.grid(row=0, column=0, sticky="ew")
+        self.url_box.bind("<Return>", lambda _e: self.add_to_queue())
+        self.url_box.bind("<Button-3>", self._show_edit_menu)
+        self.url_var.trace_add("write", lambda *_: self._schedule_preview())
+        icon_button(url_row, self.theme, t.Icon.PASTE, self._paste_replace, tooltip="貼上網址",
+                    size=44).grid(row=0, column=1, padx=(8, 0))
+
+        # --- 預覽 ---
+        preview = Card(body)
+        preview.grid(row=1, column=0, sticky="ew", pady=(14, 0))
+        preview.grid_columnconfigure(1, weight=1)
+        self.thumb_label = ctk.CTkLabel(preview, text="", image=self._placeholder_image)
+        self.thumb_label.grid(row=0, column=0, rowspan=3, padx=14, pady=14)
+        self.title_label = ctk.CTkLabel(preview, text="貼上網址後會顯示影片資訊", font=t.FONT_H2,
+                                        anchor="w", justify="left")
+        self.title_label.grid(row=0, column=1, sticky="ew", padx=(0, 16), pady=(18, 4))
+        self.meta_label = ctk.CTkLabel(preview, text="", font=t.FONT_BODY, anchor="w", justify="left",
+                                       text_color=t.MUTED_TEXT)
+        self.meta_label.grid(row=1, column=1, sticky="new", padx=(0, 16))
+        preview.grid_rowconfigure(2, weight=1)
+        preview.bind("<Configure>", self._on_preview_resize)
+
+        # --- 選項 ---
+        options = Card(body)
+        options.grid(row=2, column=0, sticky="ew", pady=(14, 0))
+        options.grid_columnconfigure(3, weight=1)
+
+        ctk.CTkLabel(options, text="格式", font=t.FONT_BODY).grid(row=0, column=0, padx=(18, 10), pady=(16, 8), sticky="w")
+        self.media_button = self.theme.segmented(ctk.CTkSegmentedButton(
+            options, values=list(MEDIA_LABELS.values()), command=self._on_media_change,
+            font=t.FONT_BUTTON, height=t.CONTROL_HEIGHT))
+        self.media_button.grid(row=0, column=1, sticky="w", pady=(16, 8))
+        self.media_button.set(MEDIA_LABELS[self.settings.get("last_media")])
+
+        ctk.CTkLabel(options, text="畫質", font=t.FONT_BODY).grid(row=0, column=2, padx=(26, 10), pady=(16, 8), sticky="w")
+        self.quality_menu = self.theme.field(ctk.CTkOptionMenu(
+            options, values=list(config.VIDEO_QUALITY_FORMATS), command=self._on_quality_change,
+            width=150, height=t.CONTROL_HEIGHT, font=t.FONT_BODY, dropdown_font=t.FONT_BODY))
+        self.quality_menu.grid(row=0, column=3, sticky="w", pady=(16, 8))
+        self.quality_menu.set(self.settings.quality_label)
+
+        self.subtitles_var = ctk.StringVar(value=self.settings.get("subtitles"))
+        self.subtitles_box = self.theme.field(ctk.CTkCheckBox(
+            options, text="下載字幕（中 / 英）", variable=self.subtitles_var, onvalue="True", offvalue="False",
+            command=lambda: self.settings.set("subtitles", self.subtitles_var.get()), font=t.FONT_BODY))
+        self.subtitles_box.grid(row=1, column=1, sticky="w", pady=(4, 16))
+        ToolTip(self.subtitles_box, "下載 mp4 時一併下載字幕：嵌入影片，並另存 .srt 檔。")
+
+        folder_row = ctk.CTkFrame(options, fg_color="transparent")
+        folder_row.grid(row=1, column=2, columnspan=2, sticky="ew", padx=(26, 18), pady=(4, 16))
+        folder_row.grid_columnconfigure(1, weight=1)
+        ctk.CTkLabel(folder_row, text="儲存到", font=t.FONT_BODY).grid(row=0, column=0, padx=(0, 10))
+        self.folder_label = ctk.CTkLabel(folder_row, text="", font=t.FONT_SMALL, text_color=t.MUTED_TEXT,
+                                         anchor="w", cursor="hand2")
+        self.folder_label.grid(row=0, column=1, sticky="ew")
+        self.folder_label.bind("<Button-1>", lambda _e: os.startfile(self.settings.download_folder)
+                               if os.path.isdir(self.settings.download_folder) else None)
+        ToolTip(self.folder_label, "點一下開啟資料夾")
+        icon_button(folder_row, self.theme, None, self._choose_folder, text="變更", size=30,
+                    accent=False).grid(row=0, column=2, padx=(8, 0))
+
+        # --- 加入下載 ---
+        action_row = ctk.CTkFrame(body, fg_color="transparent")
+        action_row.grid(row=3, column=0, sticky="ew", pady=(18, 0))
+        self.add_button = self.theme.button(ctk.CTkButton(
+            action_row, text="加入下載", width=200, height=46, corner_radius=23,
+            font=t.FONT_BIG_BUTTON, command=self.add_to_queue))
+        self.add_button.pack(side="left")
+        self.toast_label = ctk.CTkLabel(action_row, text="", font=t.FONT_BODY, text_color=t.SUCCESS_TEXT)
+        self.toast_label.pack(side="left", padx=16)
+
+        self.summary_label = ctk.CTkLabel(body, text="", font=t.FONT_BODY, text_color=t.MUTED_TEXT,
+                                          anchor="w", cursor="hand2")
+        self.summary_label.grid(row=4, column=0, sticky="ew", pady=(14, 0))
+        self.summary_label.bind("<Button-1>", lambda _e: app.show("queue"))
+
+        self.edit_menu = self.theme.menu(tk.Menu(self, tearoff=0))
+        self.edit_menu.add_command(label="貼上", command=self._paste)
+        self.edit_menu.add_command(label="剪下", command=self._cut)
+        self.edit_menu.add_command(label="全選", command=self._select_all)
+        self.edit_menu.add_command(label="如何取得網址", command=lambda: app.open_url(
+            "https://seanhsu324.github.io/Downloader/#get-url"))
+
+        self._on_media_change(self.media_button.get(), save=False)
+
+    def on_show(self):
+        self.url_box.focus_set()
+        self.folder_label.configure(text=self.settings.download_folder)
+        self.subtitles_var.set(self.settings.get("subtitles"))
+        self.check_clipboard()
+        self.update_queue_summary()
+
+    @property
+    def media(self) -> str:
+        return "mp3" if self.media_button.get() == MEDIA_LABELS["mp3"] else "mp4"
+
+    def update_queue_summary(self):
+        active = self.app.queue.active
+        if active:
+            running = sum(1 for i in active if i.state == "running")
+            self.summary_label.configure(text=f"目前有 {running} 個下載進行中、{len(active) - running} 個等待中　→ 查看下載清單")
+        else:
+            self.summary_label.configure(text="")
+
+    def set_url(self, url):
+        """拖曳或外部帶入網址。"""
+        self._last_clipboard = url
+        self.url_var.set(url)
+        self.url_box.icursor(tk.END)
+        self.url_box.focus_set()
+
+    # --- 剪貼簿 ---
+
+    def check_clipboard(self):
+        """剪貼簿有新的 YouTube 網址、且輸入框是空的時，自動帶入。"""
+        if not self.settings.get_bool("clipboard_watch") or self.url_var.get().strip():
+            return
+        try:
+            text = self.clipboard_get().strip()
+        except tk.TclError:
+            return
+        if text != self._last_clipboard and looks_like_youtube_url(text):
+            self.set_url(text)
+
+    # --- 預覽 ---
+
+    def _on_preview_resize(self, event):
+        width = max(200, event.width - THUMB_SIZE[0] - 60)
+        self.title_label.configure(wraplength=width)
+        self.meta_label.configure(wraplength=width)
+
+    def _schedule_preview(self):
+        if self._preview_after:
+            self.after_cancel(self._preview_after)
+        self._preview_after = self.after(PREVIEW_DELAY_MS, self._start_preview)
+
+    def _reset_preview(self, title="貼上網址後會顯示影片資訊", meta=""):
+        self.info = None
+        self._thumb_image = None
+        self.thumb_label.configure(image=self._placeholder_image)
+        self.title_label.configure(text=title)
+        self.meta_label.configure(text=meta)
+        self.quality_menu.configure(values=list(config.VIDEO_QUALITY_FORMATS))
+
+    def _start_preview(self):
+        self._preview_after = None
+        url = self.url_var.get().strip()
+        self._preview_token += 1
+        token = self._preview_token
+        if not url:
+            self._reset_preview()
+            return
+        if not looks_like_youtube_url(url):
+            self._reset_preview("無法辨識的網址", "請貼上 YouTube 影片、播放清單或頻道網址")
+            return
+        self._reset_preview("讀取影片資訊中…")
+
+        def worker():
+            try:
+                info = info_api.fetch_info(url)
+            except info_api.InfoError as error:
+                self.app.call_in_ui(self._show_preview_error, token, str(error))
+                return
+            image = None
+            if info.thumbnail:
+                try:
+                    response = requests.get(info.thumbnail, timeout=10)
+                    response.raise_for_status()
+                    image = _cover(Image.open(io.BytesIO(response.content)).convert("RGB"), THUMB_SIZE)
+                except Exception:
+                    image = None
+            self.app.call_in_ui(self._show_preview, token, info, image)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _show_preview(self, token, info, image):
+        if token != self._preview_token:
+            return   # 使用者已經換了網址
+        self.info = info
+        if image is not None:
+            self._thumb_image = ctk.CTkImage(image, size=THUMB_SIZE)
+            self.thumb_label.configure(image=self._thumb_image)
+        self.title_label.configure(text=info.title or info.url)
+
+        lines = []
+        if info.uploader:
+            lines.append(info.uploader)
+        if info.kind == engine.KIND_VIDEO:
+            details = []
+            if info.duration:
+                details.append(f"長度 {info_api.format_duration(info.duration)}")
+            if info.heights:
+                details.append(f"最高 {info.heights[-1]}p")
+                labels = ["最高畫質"] + [label for label in config.VIDEO_QUALITY_FORMATS
+                                       if label != "最高畫質" and int(label[:-1]) <= info.heights[-1]]
+                self.quality_menu.configure(values=labels)
+            if details:
+                lines.append("　·　".join(details))
+        elif info.kind == engine.KIND_PLAYLIST:
+            lines.append(f"播放清單 · 共 {info.entry_count} 部" if info.entry_count else "播放清單")
+        else:
+            lines.append("頻道 · 將下載所有影片")
+        self.meta_label.configure(text="\n".join(lines))
+
+    def _show_preview_error(self, token, message):
+        if token != self._preview_token:
+            return
+        title, detail = explain_error(message)
+        self._reset_preview(f"⚠ {title}", detail)
+
+    # --- 選項 ---
+
+    def _on_media_change(self, label, save=True):
+        media = "mp3" if label == MEDIA_LABELS["mp3"] else "mp4"
+        state = "normal" if media == "mp4" else "disabled"
+        self.quality_menu.configure(state=state)
+        self.subtitles_box.configure(state=state)
+        if save:
+            self.settings.set("last_media", media)
+
+    def _on_quality_change(self, label):
+        self.settings.set("mp4", config.VIDEO_QUALITY_FORMATS.get(label, config.VIDEO_QUALITY_FORMATS["最高畫質"]))
+
+    def _choose_folder(self):
+        folder = filedialog.askdirectory(title="選擇下載位置", initialdir=self.settings.download_folder)
+        if folder:
+            self.settings.set("download_folder", folder)
+            self.folder_label.configure(text=folder)
+
+    # --- 輸入框 ---
+
+    def _show_edit_menu(self, event):
+        self.edit_menu.post(event.x_root, event.y_root)
+        return "break"
+
+    def _paste_replace(self):
+        try:
+            text = self.clipboard_get().strip()
+        except tk.TclError:
+            return
+        self.set_url(text)
+
+    def _paste(self):
+        try:
+            self.url_box.insert(tk.INSERT, self.clipboard_get())
+        except tk.TclError:
+            pass
+
+    def _cut(self):
+        try:
+            self.clipboard_clear()
+            self.clipboard_append(self.url_box.selection_get())
+            self.url_box.delete("sel.first", "sel.last")
+        except tk.TclError:
+            pass
+
+    def _select_all(self):
+        self.url_box.select_range(0, tk.END)
+        self.url_box.icursor(tk.END)
+
+    def _toast(self, text):
+        self.toast_label.configure(text=text)
+        self.after(3500, lambda: self.toast_label.configure(text="") if self.toast_label.cget("text") == text else None)
+
+    # --- 加入下載 ---
+
+    def add_to_queue(self):
+        media = self.media
+        url = self.url_var.get().strip()
+        if not url:
+            messagebox.showwarning("提示", "請輸入網址")
+            return
+        if not os.path.isfile(config.YT_DLP_PATH) or not os.path.isfile(config.FFMPEG_PATH):
+            if not tools_ready.is_set():
+                messagebox.showinfo("請稍候", "下載工具正在安裝或更新中，完成後即可下載。")
+            else:
+                missing = config.YT_DLP_PATH if not os.path.isfile(config.YT_DLP_PATH) else config.FFMPEG_PATH
+                messagebox.showerror("缺少工具", f"找不到下載工具：\n{missing}\n\n請重新啟動程式讓它自動下載。")
+            return
+
+        folder = self.settings.download_folder
+        try:
+            os.makedirs(folder, exist_ok=True)
+        except OSError as error:
+            messagebox.showerror("錯誤", f"無法建立下載資料夾：\n{folder}\n\n{error}")
+            return
+
+        info = self.info if self.info and self.info.url == engine.classify_url(url)[1] else None
+        request = engine.DownloadRequest(
+            url=url, media=media, folder=folder,
+            video_format=self.settings.video_format,
+            use_oauth=self.settings.get_bool("oauth_check_button"),
+            subtitles=media == "mp4" and self.settings.get_bool("subtitles"),
+            title=info.title if info else "",
+        )
+        if self.app.queue.find_active_url(request.url):
+            messagebox.showinfo("提示", "這個網址已經在下載清單中了。")
+            return
+        if request.kind == engine.KIND_CHANNEL and self.settings.get_bool("check_button"):
+            if not messagebox.askyesno(
+                "操作確認",
+                "輸入的是頻道網址，確定要下載整個頻道嗎？\n這可能會花費很長的時間。\n"
+                "（如不想看到此訊息，可在設定中關閉此提示）",
+            ):
+                return
+        if request.use_oauth:
+            from modules import oauth  # type: ignore
+            oauth.prepare(self.app)
+
+        self.app.queue.add(request)
+        self._last_clipboard = url
+        self.url_var.set("")
+        name = request.title or url
+        self._toast(f"✓ 已加入：{name if len(name) <= 36 else name[:35] + '…'}")
+
+
+def _cover(image, size):
+    """裁切成指定比例後縮放（類似 CSS object-fit: cover）。"""
+    target_w, target_h = size
+    ratio = max(target_w / image.width, target_h / image.height)
+    resized = image.resize((max(1, int(image.width * ratio)), max(1, int(image.height * ratio))))
+    left = (resized.width - target_w) // 2
+    top = (resized.height - target_h) // 2
+    return resized.crop((left, top, left + target_w, top + target_h))

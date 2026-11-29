@@ -1,6 +1,28 @@
-#Downloader.exe --onedir  --onefile
-pyinstaller --onedir --windowed --name "Downloader" --clean --icon="picture/yt.ico" --add-data "modules/*.pyd;modules" --add-data "picture;picture" --hidden-import pdf2docx --hidden-import docx2pdf  --hidden-import urllib.request --hidden-import Pillow main.py
+#【開發時】直接執行原始碼即可，不必先編譯 .pyd（modules/__init__.py 會自動改讀 module_py/*.py）
+python main.py
+
+# 想測試編譯後的 .pyd 時：
+$env:DOWNLOADER_USE_PYD="1"; python main.py
 
 
-#Updater.exe
-pyinstaller --onefile --windowed --name "Updater" --clean --icon="pt/ytd.ico" --add-data "pt;pt" --hidden-import=psutil Updater.py
+#【發佈新版】一個指令完成：編譯 .pyd → 打包 Downloader.exe 與 Updater.exe → 自我檢查 → 產生發佈檔
+python build.py v1.2.0
+
+# 只改了 ui/ 裡的檔案時，可略過編譯 .pyd：
+python build.py v1.2.0 --skip-pyd
+
+# 完成後把 release\v1.2.0\ 裡的 5 個檔案全部上傳到 GitHub Release：
+#   app.zip、runtime.zip、manifest.json、Updater.exe、update.zip
+# 新版 Updater 會依 manifest.json 只下載有變動的部分（通常只有 app.zip，約 10MB）；
+# DownloadSetup.exe 與舊版 Updater 則使用 update.zip。
+#
+# 打包設定在 Downloader.spec（排除不需要的套件、只保留需要的檔案）。
+# 舊的 Pack2zip.py 與 Pack_dist\ 已不再需要。
+
+
+# 打包後的自我檢查（build.py 會自動執行）：
+dist\Downloader\Downloader.exe --selftest report.json
+
+
+#DownloadSetup.exe（安裝程式）
+pyinstaller --onefile --windowed --name "DownloadSetup" --clean --icon="pt/ytd.ico" --add-data "pt;pt" --hidden-import win32com.client DownloadSetup.py
