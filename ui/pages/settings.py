@@ -13,8 +13,8 @@ from ui.widgets import Page, icon_button
 COOKIE_HELP_URL = "https://seanhsu324.github.io/Downloader/#cookies"
 
 
-class SettingsPage(Page):
-    title = "設定"
+class SettingsList(Page):
+    """設定類頁面的共用版面：分組標題 + 一列一個設定（左側說明、右側控制項）。"""
 
     def __init__(self, app):
         super().__init__(app)
@@ -22,6 +22,59 @@ class SettingsPage(Page):
         self.scroll.pack(fill="both", expand=True)
         self.scroll.grid_columnconfigure(0, weight=1)
         self._row = 0
+
+    def _section(self, title):
+        ctk.CTkLabel(self.scroll, text=title, font=t.FONT_H2, anchor="w").grid(
+            row=self._row, column=0, sticky="ew", pady=(22 if self._row else 10, 8), padx=4)
+        self._row += 1
+
+    def _row_frame(self, label, hint):
+        row = ctk.CTkFrame(self.scroll, fg_color=t.CARD_BG, corner_radius=10)
+        row.grid(row=self._row, column=0, sticky="ew", pady=3, padx=(0, 6))
+        self._row += 1
+        texts = ctk.CTkFrame(row, fg_color="transparent")
+        texts.pack(side="left", fill="x", expand=True, padx=16, pady=10)
+        ctk.CTkLabel(texts, text=label, font=t.FONT_BODY, anchor="w").pack(fill="x")
+        row.hint_label = ctk.CTkLabel(texts, text=hint, font=t.FONT_SMALL, text_color=t.MUTED_TEXT,
+                                      anchor="w", justify="left")
+        if hint is not None:
+            row.hint_label.pack(fill="x")
+        # 右側控制項要有邊距
+        spacer = ctk.CTkFrame(row, fg_color="transparent", width=10, height=1)
+        spacer.pack(side="right")
+        return row
+
+    def _switch(self, label, hint, key, confirm_off=None, on_change=None):
+        row = self._row_frame(label, hint)
+        var = ctk.StringVar(value=self.settings.get(key))
+
+        def changed():
+            value = var.get()
+            if value == "False" and confirm_off and not messagebox.askyesno("操作確認", confirm_off):
+                var.set("True")
+                return
+            self.settings.set(key, value)
+            if on_change:
+                on_change()
+
+        switch = self.theme.field(ctk.CTkSwitch(row, text="", variable=var, onvalue="True", offvalue="False",
+                                                command=changed, width=46))
+        switch.pack(side="right")
+        switch.var = var
+        switch.key = key
+        self._switches = getattr(self, "_switches", []) + [switch]
+        return switch
+
+    def refresh_switches(self):
+        for switch in getattr(self, "_switches", []):
+            switch.var.set(self.settings.get(switch.key))
+
+
+class SettingsPage(SettingsList):
+    title = "設定"
+
+    def __init__(self, app):
+        super().__init__(app)
 
         # --- 外觀 ---
         self._section("外觀")
@@ -64,55 +117,16 @@ class SettingsPage(Page):
         oauth_row = self._row_frame("OAuth2 裝置驗證", "開發中，暫時無法使用")
         ctk.CTkSwitch(oauth_row, text="", state="disabled", width=46).pack(side="right")
 
-        # --- 其他 ---
         self._section("其他")
+        island_row = self._row_frame("靈動島", "造型、主題、位置、分頁、剪貼簿與專注計時等設定，都在「靈動島」頁")
+        icon_button(island_row, self.theme, None, lambda: app.show("island"), text="前往設定", size=32,
+                    accent=False).pack(side="right")
+        self._switch("介面動畫效果", "視窗淡入淡出、切換頁面時的滑入動畫；電腦較慢時可以關閉", "animations")
         self.update_switch = self._switch("啟動時檢查更新", "有新版本時提示更新", "renew_check_button",
                                           confirm_off="確定關閉「檢查更新」嗎？\n這可能會導致您錯過重要的軟體更新。")
         log_row = self._row_frame("執行日誌", "發生問題時，可以把日誌內容提供給開發者")
         icon_button(log_row, self.theme, None, lambda: logger.show_log_window(app, app.ico_path), text="查看日誌",
                     size=32, accent=False).pack(side="right")
-
-    # --- 版面工具 ---
-
-    def _section(self, title):
-        ctk.CTkLabel(self.scroll, text=title, font=t.FONT_H2, anchor="w").grid(
-            row=self._row, column=0, sticky="ew", pady=(18 if self._row else 0, 6), padx=4)
-        self._row += 1
-
-    def _row_frame(self, label, hint):
-        row = ctk.CTkFrame(self.scroll, fg_color=t.CARD_BG, corner_radius=10)
-        row.grid(row=self._row, column=0, sticky="ew", pady=3, padx=(0, 6))
-        self._row += 1
-        texts = ctk.CTkFrame(row, fg_color="transparent")
-        texts.pack(side="left", fill="x", expand=True, padx=16, pady=10)
-        ctk.CTkLabel(texts, text=label, font=t.FONT_BODY, anchor="w").pack(fill="x")
-        row.hint_label = ctk.CTkLabel(texts, text=hint, font=t.FONT_SMALL, text_color=t.MUTED_TEXT,
-                                      anchor="w", justify="left")
-        if hint is not None:
-            row.hint_label.pack(fill="x")
-        # 右側控制項要有邊距
-        spacer = ctk.CTkFrame(row, fg_color="transparent", width=10, height=1)
-        spacer.pack(side="right")
-        return row
-
-    def _switch(self, label, hint, key, confirm_off=None):
-        row = self._row_frame(label, hint)
-        var = ctk.StringVar(value=self.settings.get(key))
-
-        def changed():
-            value = var.get()
-            if value == "False" and confirm_off and not messagebox.askyesno("操作確認", confirm_off):
-                var.set("True")
-                return
-            self.settings.set(key, value)
-
-        switch = self.theme.field(ctk.CTkSwitch(row, text="", variable=var, onvalue="True", offvalue="False",
-                                                command=changed, width=46))
-        switch.pack(side="right")
-        switch.var = var
-        switch.key = key
-        self._switches = getattr(self, "_switches", []) + [switch]
-        return switch
 
     # --- 顯示 ---
 

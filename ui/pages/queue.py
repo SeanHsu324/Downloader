@@ -1,4 +1,4 @@
-'''下載清單頁：排隊中與進行中的下載。'''
+'''下載清單頁：「進行中」（排隊中與進行中的下載）與「紀錄」兩個分頁。'''
 
 import os
 import subprocess
@@ -70,7 +70,7 @@ def describe_item(item) -> tuple:
 
 class QueueRow(ctk.CTkFrame):
     def __init__(self, master, page, item):
-        super().__init__(master, fg_color=t.ROW_BG, corner_radius=10)
+        super().__init__(master, fg_color=t.CARD_BG, corner_radius=12)
         self.page = page
         self.item = item
         self.detail = None
@@ -89,9 +89,10 @@ class QueueRow(ctk.CTkFrame):
         self.toggle_button = icon_button(buttons, page.theme, t.Icon.PAUSE, self._toggle, lambda: self._toggle_tip())
         self.toggle_button.pack(side="left", padx=2)
         self.remove_button = icon_button(buttons, page.theme, t.Icon.CANCEL, self._cancel_or_remove,
-                                         lambda: "移除" if self.item.state in dq.FINISHED_STATES else "取消下載")
+                                         lambda: "移除" if self.item.state in dq.FINISHED_STATES else "取消下載",
+                                         accent=False)
         self.remove_button.pack(side="left", padx=2)
-        icon_button(buttons, page.theme, t.Icon.FOLDER, self._open, "開啟資料夾").pack(side="left", padx=2)
+        icon_button(buttons, page.theme, t.Icon.FOLDER, self._open, "開啟資料夾", accent=False).pack(side="left", padx=2)
 
         self.bar = page.theme.progress(ctk.CTkProgressBar(self, height=8))
         self.bar.set(0)
@@ -142,26 +143,63 @@ class QueueRow(ctk.CTkFrame):
         open_folder(self.item.request.folder, files[0] if len(files) == 1 else None)
 
 
+TABS = {"active": "進行中", "history": "紀錄"}
+
+
 class QueuePage(Page):
     title = "下載清單"
     subtitle = "暫停後繼續會從中斷處接著下載"
 
     def __init__(self, app):
         super().__init__(app)
+        from ui.pages.history import HistoryView
         self.rows = {}
+        self.tab = "active"
 
+        # 標題列右側：分頁切換 + 各分頁自己的按鈕
+        self.active_actions = ctk.CTkFrame(self.actions, fg_color="transparent")
         for text, command in (("清除已完成", app.queue.clear_finished),
                               ("全部繼續", self._resume_all), ("全部暫停", self._pause_all)):
-            icon_button(self.actions, self.theme, None, command, text=text, size=32,
+            icon_button(self.active_actions, self.theme, None, command, text=text, size=32,
                         accent=False).pack(side="right", padx=(6, 0))
+        self.history_actions = ctk.CTkFrame(self.actions, fg_color="transparent")
+        icon_button(self.history_actions, self.theme, None, lambda: self.history.clear(), text="清除紀錄", size=32,
+                    accent=False).pack(side="right")
+        # 分頁切換放在內容區的第一列（不和標題、按鈕擠在一起），右邊是狀態摘要
+        tab_row = ctk.CTkFrame(self.body, fg_color="transparent")
+        tab_row.pack(fill="x", pady=(0, 10), padx=(0, 6))
+        self.tab_button = self.theme.segmented(ctk.CTkSegmentedButton(
+            tab_row, values=list(TABS.values()), font=t.FONT_BODY, height=32,
+            command=lambda label: self.show_tab(next(k for k, v in TABS.items() if v == label))))
+        self.tab_button.pack(side="left")
+        self.summary_label = ctk.CTkLabel(tab_row, text="", anchor="e", font=t.FONT_SMALL, text_color=t.MUTED_TEXT)
+        self.summary_label.pack(side="right")
 
-        self.summary_label = ctk.CTkLabel(self.body, text="", anchor="w", font=t.FONT_SMALL, text_color=t.MUTED_TEXT)
-        self.summary_label.pack(fill="x", pady=(0, 6))
-        self.list = ctk.CTkScrollableFrame(self.body, fg_color="transparent")
+        self.active_view = ctk.CTkFrame(self.body, fg_color="transparent")
+        self.list = ctk.CTkScrollableFrame(self.active_view, fg_color="transparent")
         self.list.pack(fill="both", expand=True)
         self.empty_label = ctk.CTkLabel(self.list, text="目前沒有下載項目\n在「下載」頁貼上網址並按「加入下載」",
                                         font=t.FONT_BODY, text_color=t.MUTED_TEXT)
+        self.history = HistoryView(self.body, self)
         self.rebuild()
+        self.show_tab("active")
+
+    def show_tab(self, name):
+        """切換分頁；從其他頁呼叫時一併切到這一頁。"""
+        self.tab = name
+        self.tab_button.set(TABS[name])
+        active = name == "active"
+        (self.history if active else self.active_view).pack_forget()
+        (self.history_actions if active else self.active_actions).pack_forget()
+        (self.active_view if active else self.history).pack(fill="both", expand=True)
+        (self.active_actions if active else self.history_actions).pack(side="right")
+        self.summary_label.configure(text="" if not active else self.summary_label.cget("text"))
+        if active:
+            self._update_summary()
+        else:
+            self.history.on_show()
+        if getattr(self.app, "current_page", None) not in (None, self):
+            self.app.show("queue")
 
     def _pause_all(self):
         for item in list(self.app.queue.items):

@@ -222,8 +222,14 @@ class ToolCard(Card):
     # --- 顯示 ---
 
     def _on_resize(self, event):
-        self.drop_area.configure(wraplength=max(160, event.width - 70))
-        self.description_label.configure(wraplength=max(160, event.width - 56))
+        # event.width 是實際像素，wraplength 會再被 CTk 乘上縮放比例，所以先換回邏輯尺寸
+        try:
+            scale = self._get_widget_scaling()
+        except Exception:
+            scale = 1.0
+        width = event.width / scale
+        self.drop_area.configure(wraplength=max(160, width - 70))
+        self.description_label.configure(wraplength=max(160, width - 56))
 
     def _refresh(self, status_text=""):
         if self.running:
@@ -244,10 +250,9 @@ class ToolCard(Card):
             if isinstance(widget, (ctk.CTkSegmentedButton, ctk.CTkOptionMenu)):
                 widget.configure(state="disabled" if self.running else "normal")
 
-        if self.running:
-            self.start_button.configure(state="normal", text="取消")
-        else:
-            self.start_button.configure(state="normal" if self.files else "disabled", text=self.start_text)
+        # 還沒選檔案時「開始轉換」是停用的中性灰，選好後才用主題色
+        self.start_button.configure(text="取消" if self.running else self.start_text)
+        self.page.theme.set_enabled(self.start_button, self.running or bool(self.files))
 
         # 進度條只在轉換中 / 剛完成時顯示；其他提示只顯示文字
         self.progress.pack_forget()
@@ -368,6 +373,13 @@ class ToolsPage(Page):
     @property
     def busy(self):
         return any(card.running for card in (self.word_card, self.audio_card, self.video_card))
+
+    def progress_summary(self):
+        """靈動島用：(工具名稱, 狀態文字, 進度 0~1)；沒有在轉換時回傳 None。"""
+        for card in (self.word_card, self.audio_card, self.video_card):
+            if card.running:
+                return card.title_text, card.status.cget("text"), card.progress.get()
+        return None
 
     def cancel_all(self):
         for card in (self.word_card, self.audio_card, self.video_card):

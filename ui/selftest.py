@@ -1,7 +1,9 @@
 '''打包後的自我檢查：Downloader.exe --selftest <報告.json> [測試用.pdf]
 
-不開啟主視窗，檢查打包結果是否完整（模組、介面函式庫、拖曳、網路、PDF 轉 Word），
+不開啟主視窗，檢查打包結果是否完整（模組、介面函式庫、拖曳、網路、PDF 轉 Word、音樂播放），
 結果寫成 JSON。build.py 打包完成後會自動執行。
+
+音樂播放需要 libmpv；沒有安裝時略過。測試時可用環境變數 DOWNLOADER_SELFTEST_MPV 指定 libmpv-2.dll 所在資料夾。
 '''
 
 import json
@@ -24,12 +26,12 @@ def run(report_path, pdf_path=None) -> int:
     results = []
 
     def modules():
-        from modules import (config, download, download_queue, history, info,  # noqa
-                             media_convert, renew, word)
+        from modules import (agents, cinema, config, desk, download, download_queue, history, info, music, player,  # noqa
+                             media_convert, media_sessions, renew, stream_cache, word)
         return f"modules from {os.path.dirname(download.__file__)}"
 
     def ui_libs():
-        import customtkinter, PIL.Image, requests  # noqa
+        import customtkinter, PIL.Image, requests, mutagen, mutagen.mp3, mutagen.mp4  # noqa
         import ui.app  # noqa: 匯入全部頁面
         return f"customtkinter {customtkinter.__version__}"
 
@@ -58,8 +60,44 @@ def run(report_path, pdf_path=None) -> int:
         output = word.convert_file(source)
         return f"{os.path.getsize(output)} bytes"
 
+    def media_controls():
+        """靈動島偵測其他程式的播放：winrt 套件要被打包進去。"""
+        from winrt.windows.media.control import GlobalSystemMediaTransportControlsSessionManager  # noqa
+        import winrt.windows.foundation, winrt.windows.foundation.collections  # noqa
+        import winrt.windows.storage.streams  # noqa
+        return "Windows 媒體控制可用"
+
+    def music_playback():
+        import threading
+        import time
+        import wave
+        from modules import music, player
+        override = os.environ.get("DOWNLOADER_SELFTEST_MPV")
+        if override:
+            player.MPV_DIR, player.MPV_DLL = override, os.path.join(override, "libmpv-2.dll")
+        if not player.is_installed():
+            return "skipped (libmpv not installed)"
+        path = os.path.join(tempfile.mkdtemp(prefix="downloader_selftest_"), "tone.wav")
+        with wave.open(path, "wb") as file:      # 1 秒靜音
+            file.setnchannels(1)
+            file.setsampwidth(2)
+            file.setframerate(8000)
+            file.writeframes(bytes(2 * 8000))
+        title, _artist, duration = music.read_tags(path)
+        ended = threading.Event()
+        instance = player.Player(on_end=lambda _path, reason: ended.set() if reason == "eof" else None)
+        try:
+            instance._mpv["ao"] = "null"         # 不發出聲音
+            instance.play(path)
+            if not ended.wait(10):
+                raise RuntimeError("播放沒有結束")
+        finally:
+            instance.close()
+        return f"played {title} ({duration:.1f}s)"
+
     for name, func in (("modules", modules), ("ui_libs", ui_libs), ("drag_and_drop", drag_and_drop),
-                       ("https", https), ("pdf_to_word", pdf_to_word)):
+                       ("https", https), ("pdf_to_word", pdf_to_word), ("music_playback", music_playback),
+                       ("media_controls", media_controls)):
         _check(results, name, func)
 
     ok = all(r["ok"] for r in results)

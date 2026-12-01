@@ -57,9 +57,9 @@ class DownloadPage(Page):
         self.url_box.grid(row=0, column=0, sticky="ew")
         self.url_box.bind("<Return>", lambda _e: self.add_to_queue())
         self.url_box.bind("<Button-3>", self._show_edit_menu)
-        self.url_var.trace_add("write", lambda *_: self._schedule_preview())
+        self.url_var.trace_add("write", lambda *_: (self._schedule_preview(), self._update_controls()))
         icon_button(url_row, self.theme, t.Icon.PASTE, self._paste_replace, tooltip="貼上網址",
-                    size=44).grid(row=0, column=1, padx=(8, 0))
+                    size=44, accent=False).grid(row=0, column=1, padx=(8, 0))
 
         # --- 預覽 ---
         preview = Card(body)
@@ -89,9 +89,11 @@ class DownloadPage(Page):
         self.media_button.set(MEDIA_LABELS[self.settings.get("last_media")])
 
         ctk.CTkLabel(options, text="畫質", font=t.FONT_BODY).grid(row=0, column=2, padx=(26, 10), pady=(16, 8), sticky="w")
-        self.quality_menu = self.theme.field(ctk.CTkOptionMenu(
+        # 畫質：還沒有網址時停用；讀到影片資訊、知道有哪些畫質後才用主題色
+        self.quality_menu = self.theme.option(ctk.CTkOptionMenu(
             options, values=list(config.VIDEO_QUALITY_FORMATS), command=self._on_quality_change,
-            width=150, height=t.CONTROL_HEIGHT, font=t.FONT_BODY, dropdown_font=t.FONT_BODY))
+            width=150, height=t.CONTROL_HEIGHT, font=t.FONT_BODY, dropdown_font=t.FONT_BODY),
+            active=lambda: self.info is not None and bool(self.info.heights))
         self.quality_menu.grid(row=0, column=3, sticky="w", pady=(16, 8))
         self.quality_menu.set(self.settings.quality_label)
 
@@ -124,6 +126,7 @@ class DownloadPage(Page):
         self.add_button.pack(side="left")
         self.toast_label = ctk.CTkLabel(action_row, text="", font=t.FONT_BODY, text_color=t.SUCCESS_TEXT)
         self.toast_label.pack(side="left", padx=16)
+        self.after(0, self._update_controls)
 
         self.summary_label = ctk.CTkLabel(body, text="", font=t.FONT_BODY, text_color=t.MUTED_TEXT,
                                           anchor="w", cursor="hand2")
@@ -197,6 +200,7 @@ class DownloadPage(Page):
         self.title_label.configure(text=title)
         self.meta_label.configure(text=meta)
         self.quality_menu.configure(values=list(config.VIDEO_QUALITY_FORMATS))
+        self._update_controls()
 
     def _start_preview(self):
         self._preview_after = None
@@ -257,6 +261,7 @@ class DownloadPage(Page):
         else:
             lines.append("頻道 · 將下載所有影片")
         self.meta_label.configure(text="\n".join(lines))
+        self._update_controls()
 
     def _show_preview_error(self, token, message):
         if token != self._preview_token:
@@ -268,11 +273,18 @@ class DownloadPage(Page):
 
     def _on_media_change(self, label, save=True):
         media = "mp3" if label == MEDIA_LABELS["mp3"] else "mp4"
-        state = "normal" if media == "mp4" else "disabled"
-        self.quality_menu.configure(state=state)
-        self.subtitles_box.configure(state=state)
+        self.subtitles_box.configure(state="normal" if media == "mp4" else "disabled")
         if save:
             self.settings.set("last_media", media)
+        if hasattr(self, "add_button"):
+            self._update_controls()
+
+    def _update_controls(self):
+        """依目前狀態切換「加入下載」與畫質選單：沒有可用的網址時呈現停用的中性灰。"""
+        url_ok = looks_like_youtube_url(self.url_var.get().strip())
+        mp4 = self.media_button.get() != MEDIA_LABELS["mp3"]
+        self.theme.set_enabled(self.add_button, url_ok)
+        self.theme.set_enabled(self.quality_menu, url_ok and mp4)
 
     def _on_quality_change(self, label):
         self.settings.set("mp4", config.VIDEO_QUALITY_FORMATS.get(label, config.VIDEO_QUALITY_FORMATS["最高畫質"]))

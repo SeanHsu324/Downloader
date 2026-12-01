@@ -154,13 +154,27 @@ DEFAULT_SETTINGS = {
     "last_media": "mp4",            # 上次選的格式
     "window_geometry": "",          # 視窗大小與位置，例如 960x620+100+80
     "window_zoomed": "False",       # 關閉時是否為最大化
+    "close_to_island": "True",      # 關閉主視窗時縮到靈動島（程式繼續在背景執行）
+    "animations": "True",           # 介面動畫（視窗淡入淡出、頁面滑入）
+    "island_theme": "black",        # 靈動島主題：black / graphite / glass / rose / lavender / peach
+    "island_shape": "island",       # 靈動島造型：island（浮動膠囊）/ notch（瀏海）
+    "island_tab": "NowTab",         # 靈動島面板上次看的分頁
+    "agent_notify": "True",         # AI 助手完成 / 需要確認時，靈動島顯示通知
+    "agent_detect": "True",         # 偵測 AI 助手（Claude Code、Codex）的狀態
+    "clipboard_history": "True",    # 記錄剪貼簿（只存在記憶體；釘選的才存檔）
+    "island_dwell": "normal",       # 滑鼠停在邊緣多久叫出凸片：fast / normal / slow
+    "island_hidden_tabs": "",       # 面板不顯示的分頁（逗號分隔的類別名稱）
+    "island_activities_off": "",    # 凸片不顯示的活動：music, external, downloads, clipboard, agents
+    "focus_minutes": "25",          # 專注計時：專注分鐘
+    "break_minutes": "5",           # 專注計時：休息分鐘
 }
 
 MAX_CONCURRENT_CHOICES = ("1", "2", "3")
 
 # 檔案中布林值以 "True"/"False" 字串保存，維持與舊版 settings.json 相容
 _BOOL_KEYS = ("check_button", "renew_check_button", "oauth_check_button", "subtitles", "clipboard_watch",
-              "window_zoomed")
+              "window_zoomed", "close_to_island", "animations", "agent_notify", "agent_detect",
+              "clipboard_history")
 _STRING_KEYS = ("subject_color", "text_color", "hover_color", "download_folder")
 
 

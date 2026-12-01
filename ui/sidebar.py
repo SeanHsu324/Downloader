@@ -2,7 +2,10 @@
 
 import customtkinter as ctk
 
+from ui import motion
 from ui import theme as t
+
+INDICATOR_SIZE = (4, 20)
 
 
 class NavItem(ctk.CTkFrame):
@@ -68,6 +71,10 @@ class Sidebar(ctk.CTkFrame):
             fill="x", padx=20, pady=(22, 18))
 
         for key, icon, label in items:
+            if key == "-":          # 分組標題
+                ctk.CTkLabel(self, text=label, font=t.FONT_SMALL, text_color=t.MUTED_TEXT, anchor="w").pack(
+                    fill="x", padx=22, pady=(12, 2))
+                continue
             item = NavItem(self, self, key, icon, label)
             item.pack(fill="x", padx=10, pady=2)
             self.items[key] = item
@@ -80,15 +87,39 @@ class Sidebar(ctk.CTkFrame):
             link.pack(fill="x", padx=22, pady=(0, 14))
             link.bind("<Button-1>", lambda _e, c=command: c())
 
+        # 目前頁面左側的小指示條：切換頁面時滑到新的項目
+        self.indicator = ctk.CTkFrame(self, width=INDICATOR_SIZE[0], height=INDICATOR_SIZE[1], corner_radius=2,
+                                      fg_color=theme.colors[0])
+        self._indicator_y = None
         theme.on_apply(self.refresh)
 
     def select(self, key):
         self.on_select(key)
 
-    def set_active(self, key):
+    def set_active(self, key, animate=False):
         for item_key, item in self.items.items():
             item.active = item_key == key
             item.refresh()
+        item = self.items.get(key)
+        if item is not None:
+            self.after_idle(lambda: self._move_indicator(item, animate))
+
+    def _move_indicator(self, item, animate):
+        try:
+            scale = self._get_widget_scaling()
+        except Exception:
+            scale = 1.0
+        target = (item.winfo_y() + item.winfo_height() / 2) / scale - INDICATOR_SIZE[1] / 2
+        start = self._indicator_y
+        if not animate or start is None:
+            self._indicator_y = target
+            self.indicator.place(x=2, y=round(target))
+            return
+
+        def frame(p):
+            self._indicator_y = start + (target - start) * p
+            self.indicator.place(x=2, y=round(self._indicator_y))
+        motion.Tween(self, 0.28, frame, easing=motion.ease_out_back, key="sidebar-indicator")
 
     def set_badge(self, key, text):
         if key in self.items:
@@ -97,3 +128,5 @@ class Sidebar(ctk.CTkFrame):
     def refresh(self):
         for item in self.items.values():
             item.refresh()
+        if hasattr(self, "indicator"):
+            self.indicator.configure(fg_color=self.theme.colors[0])

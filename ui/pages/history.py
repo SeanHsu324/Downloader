@@ -1,4 +1,4 @@
-'''下載紀錄頁。'''
+'''下載紀錄：「下載清單」頁的「紀錄」分頁。'''
 
 from tkinter import messagebox
 
@@ -8,7 +8,7 @@ from modules import download as engine  # type: ignore
 from ui import theme as t
 from ui.errors import explain_error
 from ui.pages.queue import open_folder
-from ui.widgets import Page, ToolTip, icon_button
+from ui.widgets import ToolTip, icon_button
 
 DISPLAY_LIMIT = 100
 STATUS_TEXT = {"success": ("✓", "完成"), "partial": ("◐", "部分完成"), "failed": ("✗", "失敗")}
@@ -16,7 +16,7 @@ STATUS_TEXT = {"success": ("✓", "完成"), "partial": ("◐", "部分完成"),
 
 class HistoryRow(ctk.CTkFrame):
     def __init__(self, master, page, entry):
-        super().__init__(master, fg_color=t.ROW_BG, corner_radius=10)
+        super().__init__(master, fg_color=t.CARD_BG, corner_radius=12)
         self.grid_columnconfigure(0, weight=1)
         icon, status = STATUS_TEXT.get(entry.get("status"), ("?", ""))
         media = "MP3" if entry.get("media") == "mp3" else "MP4"
@@ -37,25 +37,26 @@ class HistoryRow(ctk.CTkFrame):
         buttons.grid(row=0, column=1, rowspan=2, padx=(0, 12))
         icon_button(buttons, page.theme, t.Icon.FOLDER, lambda: open_folder(
             entry.get("folder"), (entry.get("files") or [None])[0] if len(entry.get("files") or []) == 1 else None),
-            "開啟資料夾").pack(side="left", padx=2)
-        icon_button(buttons, page.theme, t.Icon.RETRY, lambda: page.redownload(entry), "重新下載").pack(side="left", padx=2)
+            "開啟資料夾", accent=False).pack(side="left", padx=2)
+        icon_button(buttons, page.theme, t.Icon.RETRY, lambda: page.redownload(entry), "重新下載", accent=False).pack(side="left", padx=2)
         icon_button(buttons, page.theme, t.Icon.DELETE, lambda: page.remove(entry), "刪除這筆紀錄（不會刪除檔案）",
                     accent=False).pack(side="left", padx=2)
         self.bind("<Configure>", lambda e: title.configure(wraplength=max(200, e.width - 160)))
 
 
-class HistoryPage(Page):
-    title = "下載紀錄"
-    subtitle = "最近完成或失敗的下載；刪除紀錄不會刪除已下載的檔案"
+class HistoryView(ctk.CTkFrame):
+    """最近完成或失敗的下載；刪除紀錄不會刪除已下載的檔案。"""
 
-    def __init__(self, app):
-        super().__init__(app)
+    def __init__(self, master, page):
+        super().__init__(master, fg_color="transparent")
+        self.page = page
+        self.app = page.app
+        self.theme = page.theme
+        self.settings = page.settings
         self._dirty = True
-        icon_button(self.actions, self.theme, None, self.clear, text="清除紀錄", size=32,
-                    accent=False).pack(side="right")
-        self.count_label = ctk.CTkLabel(self.body, text="", anchor="w", font=t.FONT_SMALL, text_color=t.MUTED_TEXT)
+        self.count_label = ctk.CTkLabel(self, text="", anchor="w", font=t.FONT_SMALL, text_color=t.MUTED_TEXT)
         self.count_label.pack(fill="x", pady=(0, 6))
-        self.list = ctk.CTkScrollableFrame(self.body, fg_color="transparent")
+        self.list = ctk.CTkScrollableFrame(self, fg_color="transparent")
         self.list.pack(fill="both", expand=True)
 
     def on_show(self):
@@ -64,7 +65,7 @@ class HistoryPage(Page):
 
     def mark_dirty(self):
         self._dirty = True
-        if self.app.current_page is self:
+        if self.winfo_ismapped():
             self.rebuild()
 
     def rebuild(self):
@@ -99,4 +100,4 @@ class HistoryPage(Page):
             messagebox.showinfo("提示", "這個網址已經在下載清單中了。")
             return
         self.app.queue.add(request)
-        self.app.show("queue")
+        self.page.show_tab("active")

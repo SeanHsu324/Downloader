@@ -35,6 +35,19 @@ def icon_font(size=16):
 
 class Icon:
     """Segoe 圖示字型的字碼。"""
+    MUSIC = ""
+    MOVIE = ""
+    PREVIOUS = ""
+    NEXT = ""
+    SHUFFLE = ""
+    REPEAT_ALL = ""
+    REPEAT_ONE = ""
+    VOLUME = ""
+    HEART = ""
+    HEART_FILLED = ""
+    ADD = ""
+    REFRESH = ""
+    SEARCH = ""
     DOWNLOAD = ""
     LIST = ""
     HISTORY = ""
@@ -51,13 +64,39 @@ class Icon:
 
 
 # --- 顏色（淺色, 深色）---
-SIDEBAR_BG = ("gray88", "gray11")
-CARD_BG = ("gray96", "gray18")
-ROW_BG = ("gray91", "gray22")
-MUTED_TEXT = ("gray35", "gray65")
+# 灰階分四層，層與層之間拉開明度差，不靠細框線分隔：
+#   側邊欄（最深）< 頁面背景 < 卡片 < 卡片上的按鈕、輸入框等互動元件
+SIDEBAR_BG = ("#E9E9EB", "#161616")
+PAGE_BG = ("#F5F5F7", "#1D1D1D")
+CARD_BG = ("#FFFFFF", "#272727")
+ROW_BG = ("#ECECEE", "#333333")          # 次要按鈕、卡片中的區塊
+ROW_HOVER = ("#DFDFE2", "#3D3D3D")
+INPUT_BG = ("#FFFFFF", "#2C2C2C")
+INPUT_BORDER = ("#D2D2D6", "#404040")
+DISABLED_BG = ("#E6E6E8", "#2E2E2E")      # 尚未可用的主要按鈕 / 選單
+DISABLED_TEXT = ("#A3A3A8", "#6B6B6B")
+MUTED_TEXT = ("gray40", "gray62")
 NAV_TEXT = ("gray15", "gray88")
-NAV_HOVER = ("gray80", "gray20")
+NAV_HOVER = ("#DCDCE0", "#242424")
 SUCCESS_TEXT = ("#2E7D32", "#81C784")
+
+
+def _install_palette():
+    """把預設元件顏色換成上面的灰階（必須在建立任何元件之前執行）。"""
+    theme = ctk.ThemeManager.theme
+    theme["CTk"]["fg_color"] = list(PAGE_BG)
+    theme["CTkToplevel"]["fg_color"] = list(PAGE_BG)
+    theme["CTkFrame"]["fg_color"] = list(CARD_BG)
+    theme["CTkFrame"]["top_fg_color"] = list(ROW_BG)
+    theme["CTkEntry"]["fg_color"] = list(INPUT_BG)
+    theme["CTkEntry"]["border_color"] = list(INPUT_BORDER)
+    theme["CTkScrollbar"]["button_color"] = ["#C9C9CE", "#3A3A3A"]
+    theme["CTkScrollbar"]["button_hover_color"] = ["#B4B4BA", "#4A4A4A"]
+    theme["CTkCheckBox"]["border_color"] = ["#9A9AA0", "#6A6A6A"]
+    theme["CTkSwitch"]["fg_color"] = ["#CFCFD4", "#3E3E3E"]
+
+
+_install_palette()
 
 CORNER = 10
 CONTROL_HEIGHT = 36
@@ -100,6 +139,7 @@ class ThemeManager:
         self._menus = []
         self._tabviews = []
         self._progress_bars = []
+        self._options = {}
         self._callbacks = []
 
     # --- 註冊 ---
@@ -175,6 +215,9 @@ class ThemeManager:
             self._apply_segmented(widget)
         for widget in self._progress_bars:
             self._apply_progress(widget)
+        self._options = {w: f for w, f in self._options.items() if w.winfo_exists()}
+        for widget in self._options:
+            self._apply_option(widget)
         for widget in self._tabviews:
             self._apply_tabview(widget)
         for menu in self._menus:
@@ -184,7 +227,39 @@ class ThemeManager:
 
     def _apply_button(self, widget):
         fg, text, hover = self.colors
-        widget.configure(fg_color=fg, text_color=text, hover_color=hover)
+        if str(widget.cget("state")) == "disabled":
+            # 還不能按（例如還沒輸入網址、還沒選檔案）：中性灰，不用主題色
+            widget.configure(fg_color=DISABLED_BG, text_color_disabled=DISABLED_TEXT, hover_color=DISABLED_BG)
+        else:
+            widget.configure(fg_color=fg, text_color=text, hover_color=hover)
+
+    def set_enabled(self, widget, enabled):
+        """切換主要按鈕 / 選單的可用狀態，並換成對應的顏色。"""
+        widget.configure(state="normal" if enabled else "disabled")
+        if widget in self._buttons:
+            self._apply_button(widget)
+        elif widget in self._options:
+            self._apply_option(widget)
+
+    def option(self, widget, active=lambda: True):
+        """下拉選單：active() 為 True 時用主題色，否則用中性灰；停用時再淡一階。"""
+        self._options[widget] = active
+        self._apply_option(widget)
+        return widget
+
+    def _apply_option(self, widget):
+        fg, text, hover = self.colors
+        if str(widget.cget("state")) == "disabled":
+            widget.configure(fg_color=DISABLED_BG, button_color=DISABLED_BG, text_color_disabled=DISABLED_TEXT)
+        elif self._options.get(widget, lambda: True)():
+            widget.configure(fg_color=fg, text_color=text, button_color=hover,
+                             button_hover_color=darken_color(hover, 10))
+        else:
+            widget.configure(fg_color=ROW_BG, text_color=NAV_TEXT, button_color=ROW_HOVER,
+                             button_hover_color=ROW_HOVER)
+
+    def refresh_option(self, widget):
+        self._apply_option(widget)
 
     def _apply_field(self, widget):
         fg, text, hover = self.colors
@@ -202,8 +277,8 @@ class ThemeManager:
         fg, text, hover = self.colors
         # 預設未選取項目是灰底白字，淺色模式下幾乎看不到，改成跟著模式調整
         widget.configure(selected_color=fg, selected_hover_color=hover,
-                         unselected_color=("gray80", "gray25"), unselected_hover_color=("gray72", "gray32"),
-                         fg_color=("gray80", "gray25"), text_color=("gray10", "gray92"))
+                         unselected_color=ROW_BG, unselected_hover_color=ROW_HOVER,
+                         fg_color=ROW_BG, text_color=("gray10", "gray92"))
 
     def _apply_progress(self, widget):
         widget.configure(progress_color=self.colors[0])

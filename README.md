@@ -44,9 +44,18 @@
 
 - 4️⃣ 下載清單（可同時下載、暫停、繼續）、下載前預覽、下載紀錄、字幕
 
-- 5️⃣ 其他工具：PDF ⇄ Word、擷取音訊、轉成 H.264 相容格式
+- 5️⃣ 音樂播放：播放下載的 MP3 / MP4，建立自己的歌單；**直接播放** YouTube 網址的聲音（不必下載，可和本機歌曲放進同一個歌單）
 
-- 6️⃣ 深色 / 淺色模式，可自由更換喜歡的顏色主題
+- 6️⃣ 影院：把下載的影片整理成作品與集數，自訂封面，記住看到哪裡
+
+- 7️⃣ 靈動島：關閉主視窗後在螢幕邊緣顯示播放、下載進度與小工具
+  > 剪貼簿紀錄、檔案架、提醒事項、專注計時、CPU / GPU / 記憶體使用量、
+  > 顯示並控制 Spotify、瀏覽器等其他程式的播放、Claude Code / Codex 工作狀態；
+  > 多種主題與瀏海造型，可停在任一邊或角落，所有選項都在「靈動島」頁設定
+
+- 8️⃣ 其他工具：PDF ⇄ Word、擷取音訊、轉成 H.264 相容格式
+
+- 9️⃣ 深色 / 淺色模式，可自由更換喜歡的顏色主題
 
 
 
@@ -158,8 +167,12 @@ main.py          啟動點
 build.py         一鍵打包與產生發佈檔（設定在 Downloader.spec）
 Updater.py       更新程式；DownloadSetup.py 安裝程式
 docs/            開發筆記
-ui/              介面：app.py 主視窗、sidebar.py 側邊欄、theme.py 字型與主題色
-  pages/           download 下載、queue 下載清單、history 紀錄、tools 其他工具、settings 設定
+ui/              介面：app.py 主視窗、sidebar.py 側邊欄、theme.py 字型與主題色、motion.py 動畫
+  pages/           download 下載、queue 下載清單、music 音樂、cinema 影院、tools 其他工具、
+                   island_settings 靈動島、settings 設定
+  music_player.py  音樂播放控制與底部播放列
+  video.py         影院的影片播放（mpv 視窗）
+  island.py        靈動島（凸片、面板、停靠位置、主題）；island_tabs.py 面板分頁
 module_py/       程式邏輯（打包前編譯成 modules/*.pyd）
   config.py        路徑與 settings.json
   download.py      下載引擎（yt-dlp，可暫停 / 取消、字幕）
@@ -169,6 +182,13 @@ module_py/       程式邏輯（打包前編譯成 modules/*.pyd）
   renew.py         程式與外部工具更新
   word.py          Word ⇄ PDF
   media_convert.py 擷取音訊、轉 H.264（FFmpeg）
+  music.py         音樂庫、歌單、播放佇列
+  player.py        播放引擎（libmpv，第一次播放時才下載到 bin/mpv）
+  stream_cache.py  直接播放的聲音緩存（邊存邊播、預存下一首，關閉程式時清除）
+  cinema.py        影院的作品、集數與觀看進度
+  desk.py          靈動島小工具：剪貼簿、檔案架、提醒、專注計時、CPU / GPU / 記憶體
+  media_sessions.py 其他程式的播放（Windows 媒體控制）
+  agents.py        AI 助手狀態（只讀紀錄檔的更新時間與類型，不讀對話內容）
   oauth.py         OAuth2 下載（開發中）
   log.py           日誌
 ```
