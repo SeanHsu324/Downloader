@@ -314,7 +314,7 @@
               <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-signal opacity-75"></span>
               <span class="relative inline-flex rounded-full h-2 w-2 bg-signal"></span>
             </span>
-            <span id="heroVersionTag">目前版本 v1.2.0-bate</span>
+            <span id="heroVersionTag">目前版本 v1.2.1</span>
             <span class="text-white/25">·</span>
             <span>永久免費</span>
           </div>
@@ -325,7 +325,7 @@
           </h1>
 
           <p class="mt-6 text-white/55 text-lg leading-relaxed max-w-lg">
-            單一影片、Shorts、播放清單，甚至整個頻道——貼上網址就能下載到最高 4K 畫質與高音質音訊，年齡限制影片也行。開放原始碼，永久不收費。
+            單一影片、Shorts、播放清單，甚至整個頻道——貼上網址就能下載到最高 4K 畫質與高音質音訊，年齡限制影片也行。下載好的歌曲與影片可以直接在程式裡播放，關掉視窗還有靈動島陪你。開放原始碼，永久不收費。
           </p>
 
           <div class="mt-9 flex flex-col sm:flex-row gap-4">
@@ -354,7 +354,7 @@
                 <span class="w-3 h-3 rounded-full bg-[#ff5f56]"></span>
                 <span class="w-3 h-3 rounded-full bg-[#ffbd2e]"></span>
                 <span class="w-3 h-3 rounded-full bg-[#27c93f]"></span>
-                <span class="ml-3 text-[11px] font-mono text-white/30">Downloader 下載器 — v1.2.0</span>
+                <span class="ml-3 text-[11px] font-mono text-white/30">Downloader 下載器 — v1.2.1</span>
               </div>
               <img src="./assets/v1.2/download_dark.png" alt="Downloader 下載器 主畫面截圖：貼上網址後顯示影片預覽" class="w-full object-cover" width="1374" height="910">
             </div>
@@ -468,6 +468,32 @@
         </div>
 
         <div class="feature-card card-tilt glass rounded-2xl p-7 fade-section">
+          <div class="w-11 h-11 rounded-xl bg-signal/15 flex items-center justify-center mb-5"><i data-lucide="headphones" class="w-5 h-5 text-signal-soft"></i></div>
+          <h3 class="font-display font-semibold text-lg text-white mb-2">音樂播放與直接播放 <span class="ml-1 align-middle text-[10px] font-mono text-signal-soft border border-signal/40 rounded-full px-2 py-0.5">NEW</span></h3>
+          <p class="text-sm text-white/50 leading-relaxed">播放下載的 MP3 / MP4、建立歌單；貼上 YouTube 網址不必下載就能播放聲音，還能和本機歌曲放進同一個歌單。</p>
+        </div>
+
+        <div class="feature-card card-tilt glass rounded-2xl p-7 fade-section">
+          <div class="w-11 h-11 rounded-xl bg-pulse/15 flex items-center justify-center mb-5"><i data-lucide="tv" class="w-5 h-5 text-pulse-soft"></i></div>
+          <h3 class="font-display font-semibold text-lg text-white mb-2">影院 <span class="ml-1 align-middle text-[10px] font-mono text-signal-soft border border-signal/40 rounded-full px-2 py-0.5">NEW</span></h3>
+          <p class="text-sm text-white/50 leading-relaxed">一個資料夾就是一部作品，自訂封面，記住每一集看到哪裡，下次一鍵繼續看。</p>
+        </div>
+
+        <div class="feature-card card-tilt glass rounded-2xl p-7 fade-section sm:col-span-2 lg:col-span-2">
+          <div class="flex flex-col lg:flex-row gap-6 lg:items-center">
+            <div class="lg:w-1/2">
+              <div class="w-11 h-11 rounded-xl bg-cyan/15 flex items-center justify-center mb-5"><i data-lucide="pill" class="w-5 h-5 text-cyan"></i></div>
+              <h3 class="font-display font-semibold text-lg text-white mb-2">靈動島 <span class="ml-1 align-middle text-[10px] font-mono text-signal-soft border border-signal/40 rounded-full px-2 py-0.5">NEW</span></h3>
+              <p class="text-sm text-white/50 leading-relaxed">關閉主視窗後，在螢幕邊緣顯示播放與下載進度。面板裡有剪貼簿紀錄、檔案架、提醒、專注計時、CPU / GPU 使用量，還能控制 Spotify、瀏覽器的播放，並顯示 Claude Code / Codex 的工作狀態。</p>
+            </div>
+            <div class="lg:w-1/2 flex flex-col items-center gap-3">
+              <img src="./assets/v1.2/island_tab_music.png" alt="靈動島收起時的凸片：顯示正在播放的歌曲" class="w-[260px] max-w-full" width="384" height="48" loading="lazy">
+              <img src="./assets/v1.2/island_panel_widgets.png" alt="靈動島面板：時鐘、CPU / GPU / 記憶體、專注計時" class="w-full max-w-[420px]" width="550" height="240" loading="lazy">
+            </div>
+          </div>
+        </div>
+
+        <div class="feature-card card-tilt glass rounded-2xl p-7 fade-section">
           <div class="w-11 h-11 rounded-xl bg-cyan/15 flex items-center justify-center mb-5"><i data-lucide="refresh-cw" class="w-5 h-5 text-cyan"></i></div>
           <h3 class="font-display font-semibold text-lg text-white mb-2">自動更新</h3>
           <p class="text-sm text-white/50 leading-relaxed">啟動時檢查新版本，一般更新只需下載約 10MB；更新失敗會自動還原，不會弄壞程式。</p>
@@ -563,6 +589,9 @@
       <div class="mt-12 fade-section">
         <div role="tablist" aria-label="介面一覽" class="flex flex-wrap gap-2">
           <button role="tab" data-tab="download" aria-selected="true" class="tab-btn rounded-full px-4 py-2 text-sm font-medium border border-white/15">下載</button>
+          <button role="tab" data-tab="music" aria-selected="false" class="tab-btn rounded-full px-4 py-2 text-sm font-medium border border-white/15">音樂</button>
+          <button role="tab" data-tab="cinema" aria-selected="false" class="tab-btn rounded-full px-4 py-2 text-sm font-medium border border-white/15">影院</button>
+          <button role="tab" data-tab="island" aria-selected="false" class="tab-btn rounded-full px-4 py-2 text-sm font-medium border border-white/15">靈動島</button>
           <button role="tab" data-tab="tools" aria-selected="false" class="tab-btn rounded-full px-4 py-2 text-sm font-medium border border-white/15">其他工具</button>
           <button role="tab" data-tab="settings" aria-selected="false" class="tab-btn rounded-full px-4 py-2 text-sm font-medium border border-white/15">設定</button>
           <span class="flex-1"></span>
@@ -582,6 +611,29 @@
                 <li class="glass rounded-2xl p-5"><span class="font-mono text-xs text-pulse-soft">02</span><p class="mt-1"><b class="text-white">確認預覽，選格式與畫質。</b>MP4 影片或 MP3 音訊；畫質預設為最高畫質，可勾選下載字幕。</p></li>
                 <li class="glass rounded-2xl p-5"><span class="font-mono text-xs text-cyan">03</span><p class="mt-1"><b class="text-white">加入下載。</b>到「下載清單」查看進度，可暫停、繼續或取消。下載前請確認硬碟空間足夠。</p></li>
               </ol>
+            </div>
+            <div class="tab-panel hidden" data-panel="music">
+              <ul class="space-y-4 text-sm text-white/60 leading-relaxed">
+                <li class="glass rounded-2xl p-5"><b class="text-white">全部歌曲：</b>自動列出下載資料夾裡的 MP3 / MP4（MP4 只播放聲音），也可以加入其他音樂資料夾。</li>
+                <li class="glass rounded-2xl p-5"><b class="text-white">直接播放：</b>貼上 YouTube 影片或播放清單網址，不必下載就能播放聲音。播放時會暫存在電腦裡、預先存好下一首，重複播放不用再連線；關閉程式時自動清除。</li>
+                <li class="glass rounded-2xl p-5"><b class="text-white">歌單與最愛：</b>右鍵「加入歌單」，本機歌曲和網址可以放在同一個歌單；在歌單裡可以拖曳排序。</li>
+                <li class="text-xs text-white/40 px-1">第一次播放時會下載播放元件（約 30 MB），之後就不用再下載。</li>
+              </ul>
+            </div>
+            <div class="tab-panel hidden" data-panel="cinema">
+              <ul class="space-y-4 text-sm text-white/60 leading-relaxed">
+                <li class="glass rounded-2xl p-5"><b class="text-white">新增作品：</b>把影集、動畫或課程的資料夾拖進來，一個資料夾就是一部作品，裡面的影片依集數排序。</li>
+                <li class="glass rounded-2xl p-5"><b class="text-white">自訂封面：</b>使用資料夾裡的圖片、自己挑一張，或從影片擷取畫面。</li>
+                <li class="glass rounded-2xl p-5"><b class="text-white">記住進度：</b>每一集看到哪裡都會記下來，點作品就從上次的地方繼續，播完自動接下一集。</li>
+              </ul>
+            </div>
+            <div class="tab-panel hidden" data-panel="island">
+              <ul class="space-y-4 text-sm text-white/60 leading-relaxed">
+                <li class="glass rounded-2xl p-5"><b class="text-white">叫出靈動島：</b>關閉主視窗後，有播放或下載時會在螢幕頂端顯示小凸片；滑鼠停在頂端中央也能叫出來，移到凸片上展開面板。</li>
+                <li class="glass rounded-2xl p-5"><b class="text-white">移動位置：</b>按住 Alt 拖曳，可以放到任一邊或四個角落；也可以在「靈動島」頁直接選擇。</li>
+                <li class="glass rounded-2xl p-5"><b class="text-white">自訂：</b>六種主題（含半透明玻璃）、瀏海造型、凸片要顯示哪些活動、面板要哪些分頁，都在「靈動島」頁設定。</li>
+                <li class="px-1"><img src="./assets/v1.2/island_panel_music.png" alt="靈動島面板：正在播放的歌曲與控制按鈕" class="w-full max-w-[420px]" width="550" height="185" loading="lazy"></li>
+              </ul>
             </div>
             <div class="tab-panel hidden" data-panel="tools">
               <ul class="space-y-4 text-sm text-white/60 leading-relaxed">
@@ -727,7 +779,7 @@
           <h2 class="font-display text-3xl sm:text-5xl font-semibold tracking-tight text-white">現在就開始下載</h2>
           <p class="mt-4 text-white/55 text-lg max-w-xl mx-auto">
             完全免費、沒有隱藏付費、沒有惱人廣告。目前最新版本
-            <span id="ctaVersion" class="font-mono text-white">v1.2.0-bate</span>。
+            <span id="ctaVersion" class="font-mono text-white">v1.2.1</span>。
           </p>
 
           <div class="mt-10 flex flex-col sm:flex-row items-center justify-center gap-4">
@@ -757,6 +809,24 @@
       </div>
 
       <div class="mt-14 space-y-3" id="faqList">
+        <div class="faq-item glass rounded-2xl overflow-hidden fade-section">
+          <button class="faq-trigger w-full flex items-center justify-between gap-4 px-6 py-5 text-left" aria-expanded="false">
+            <span class="font-medium text-white">「直接播放」會把檔案下載到電腦嗎？</span>
+            <i data-lucide="chevron-down" class="faq-icon w-5 h-5 text-white/40 shrink-0 transition-transform duration-300"></i>
+          </button>
+          <div class="accordion-content px-6">
+            <p class="text-sm text-white/50 leading-relaxed pb-5">不會存到下載資料夾。播放時聲音會暫存在系統的暫存資料夾，讓重複播放、循環播放不必一直連線（避免存取太頻繁被暫時限制）；關閉程式時自動清除，開著程式時超過 2 小時沒播放的也會清掉。想永久保存請用下載功能。</p>
+          </div>
+        </div>
+        <div class="faq-item glass rounded-2xl overflow-hidden fade-section">
+          <button class="faq-trigger w-full flex items-center justify-between gap-4 px-6 py-5 text-left" aria-expanded="false">
+            <span class="font-medium text-white">靈動島找不到 / 不想要靈動島？</span>
+            <i data-lucide="chevron-down" class="faq-icon w-5 h-5 text-white/40 shrink-0 transition-transform duration-300"></i>
+          </button>
+          <div class="accordion-content px-6">
+            <p class="text-sm text-white/50 leading-relaxed pb-5">沒有工作時靈動島會藏起來，把滑鼠停在螢幕頂端中央（或你放它的那一邊）就會出現。不需要的話，到「靈動島 → 關閉視窗時縮到靈動島」關掉，關閉視窗就會直接結束程式。AI 助手狀態只讀取紀錄檔的更新時間，不讀對話內容，也可以在同一頁關閉。</p>
+          </div>
+        </div>
         <div class="faq-item glass rounded-2xl overflow-hidden fade-section">
           <button class="faq-trigger w-full flex items-center justify-between gap-4 px-6 py-5 text-left" aria-expanded="false">
             <span class="font-medium text-white">下載的影片存在哪裡？</span>
@@ -866,7 +936,7 @@
         <div class="relative pl-8 pb-10 border-l border-white/10 fade-section">
           <span class="absolute -left-[7px] top-0 w-3.5 h-3.5 rounded-full bg-signal shadow-glow-signal"></span>
           <p class="font-mono text-xs text-white/40" id="fallbackDate">載入中...</p>
-          <h3 class="font-display font-semibold text-white mt-1">v1.2.0-bate</h3>
+          <h3 class="font-display font-semibold text-white mt-1">v1.2.1</h3>
           <p class="text-sm text-white/50 mt-2 leading-relaxed">正在向 GitHub 取得最新的 Release 資訊，請稍候。</p>
         </div>
       </div>
@@ -1011,7 +1081,7 @@
 
       if (releases.length > 0) {
         const latest = releases.find(r => !r.draft && !r.prerelease) || releases.find(r => !r.draft) || releases[0];
-        const version = latest.tag_name || latest.name || 'v1.2.0-bate';
+        const version = latest.tag_name || latest.name || 'v1.2.1';
 
         document.getElementById('heroVersionTag').textContent = `目前版本 ${version}`;
         document.getElementById('statVersion').textContent = version;
@@ -1080,7 +1150,7 @@
       <div class="relative pl-8 pb-4 border-l border-white/10 fade-section in-view">
         <span class="absolute -left-[7px] top-0 w-3.5 h-3.5 rounded-full bg-signal shadow-glow-signal"></span>
         <p class="font-mono text-xs text-white/40">尚無資料</p>
-        <h3 class="font-display font-semibold text-white mt-1">v1.2.0-bate</h3>
+        <h3 class="font-display font-semibold text-white mt-1">v1.2.1</h3>
         <p class="text-sm text-white/50 mt-2 leading-relaxed">暫時無法連線到 GitHub，請到 <a class="underline" href="https://github.com/SeanHsu324/Downloader/releases" target="_blank" rel="noopener">Releases 頁面</a>查看完整更新日誌。</p>
       </div>`;
   }
@@ -1159,7 +1229,7 @@
   // ---------- Screenshot tabs ----------
   let shotMode = 'dark';
   let shotTab = 'download';
-  const tabNames = { download: '下載頁', tools: '其他工具頁', settings: '設定頁' };
+  const tabNames = { download: '下載頁', music: '音樂頁', cinema: '影院頁', island: '靈動島設定頁', tools: '其他工具頁', settings: '設定頁' };
   function showTab(name) {
     shotTab = name;
     document.querySelectorAll('.tab-btn').forEach(b => {
