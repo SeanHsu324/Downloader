@@ -1,1275 +1,511 @@
 <!DOCTYPE html>
-<html lang="zh-Hant">
+<html lang="zh-Hant-TW" data-theme="dark">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Downloader 下載器 — 免費、開源的 YouTube 影片下載工具</title>
-<meta name="description" content="Downloader 下載器：免費開源的 YouTube 影片 / Shorts / 播放清單 / 全頻道下載工具，最高 4K 畫質、MP3 音訊、年齡限制影片、字幕與批次下載。">
-
-<!-- Tailwind CSS -->
-<script src="https://cdn.tailwindcss.com"></script>
-<!-- Lucide Icons -->
-<script src="https://cdn.jsdelivr.net/npm/lucide@0.462.0/dist/umd/lucide.min.js"></script>
-<!-- Fonts -->
+<title>Downloader 下載器：免費開源的 YouTube 下載器、音樂播放器與 Discord 音樂機器人</title>
+<meta name="description" content="Downloader 下載器：免費開源的 Windows 程式。下載 YouTube 影片、Shorts、播放清單與整個頻道（最高 4K、MP3），內建音樂播放器、影院、靈動島，還能架自己的 Discord 音樂機器人。">
+<meta name="theme-color" content="#111318">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Downloader 下載器">
+<meta property="og:description" content="免費開源：YouTube 下載、音樂播放、影院、靈動島與 Discord 音樂機器人。">
+<meta property="og:url" content="https://seanhsu324.github.io/Downloader/">
+<meta property="og:image" content="https://seanhsu324.github.io/Downloader/assets/v1.3/download_dark.png">
+<link rel="icon" type="image/png" sizes="32x32" href="./assets/favicon-32.png">
+<link rel="icon" type="image/png" sizes="512x512" href="./assets/icon.png">
+<link rel="apple-touch-icon" href="./assets/icon-180.png">
+<script>
+  // 先決定主題再畫面，避免閃一下
+  (function () {
+    var saved = null;
+    try { saved = localStorage.getItem('theme'); } catch (e) {}
+    var light = saved ? saved === 'light' : matchMedia('(prefers-color-scheme: light)').matches;
+    document.documentElement.dataset.theme = light ? 'light' : 'dark';
+  })();
+</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-
-<link rel="icon" href="./assets/icon.jpg">
-
-<script>
-  tailwind.config = {
-    theme: {
-      extend: {
-        fontFamily: {
-          display: ['"Space Grotesk"', 'sans-serif'],
-          body: ['"Manrope"', 'sans-serif'],
-          mono: ['"JetBrains Mono"', 'monospace'],
-        },
-        colors: {
-          void: '#07070b',
-          surface: '#0d0e14',
-          panel: '#12131b',
-          border: 'rgba(255,255,255,0.08)',
-          signal: {
-            DEFAULT: '#ff3d5e',
-            soft: '#ff6b81',
-            dim: '#c22a45',
-          },
-          pulse: {
-            DEFAULT: '#7c5cff',
-            soft: '#a78bff',
-          },
-          cyan: {
-            DEFAULT: '#22d3ee',
-          },
-        },
-        boxShadow: {
-          'glow-signal': '0 0 40px -8px rgba(255,61,94,0.55)',
-          'glow-pulse': '0 0 40px -8px rgba(124,92,255,0.5)',
-        },
-        keyframes: {
-          shimmer: {
-            '0%': { backgroundPosition: '-200% 0' },
-            '100%': { backgroundPosition: '200% 0' },
-          },
-          float1: {
-            '0%, 100%': { transform: 'translate(0,0) scale(1)' },
-            '50%': { transform: 'translate(40px,-30px) scale(1.08)' },
-          },
-          float2: {
-            '0%, 100%': { transform: 'translate(0,0) scale(1)' },
-            '50%': { transform: 'translate(-50px,30px) scale(1.05)' },
-          },
-          spinSlow: {
-            '0%': { transform: 'rotate(0deg)' },
-            '100%': { transform: 'rotate(360deg)' },
-          },
-          pulseRing: {
-            '0%, 100%': { opacity: 0.5, transform: 'scale(1)' },
-            '50%': { opacity: 1, transform: 'scale(1.03)' },
-          },
-          fadeUp: {
-            '0%': { opacity: 0, transform: 'translateY(24px)' },
-            '100%': { opacity: 1, transform: 'translateY(0)' },
-          },
-          marquee: {
-            '0%': { transform: 'translateX(0)' },
-            '100%': { transform: 'translateX(-50%)' },
-          },
-        },
-        animation: {
-          shimmer: 'shimmer 2.8s linear infinite',
-          float1: 'float1 14s ease-in-out infinite',
-          float2: 'float2 16s ease-in-out infinite',
-          spinSlow: 'spinSlow 8s linear infinite',
-          pulseRing: 'pulseRing 3s ease-in-out infinite',
-          fadeUp: 'fadeUp 0.8s cubic-bezier(0.16,1,0.3,1) forwards',
-          marquee: 'marquee 28s linear infinite',
-        },
-      },
-    },
-  };
-</script>
-
-<style>
-  html { scroll-behavior: smooth; }
-  body {
-    background-color: #07070b;
-    font-feature-settings: "ss01";
-  }
-  ::selection { background: #ff3d5e; color: #07070b; }
-
-  ::-webkit-scrollbar { width: 10px; }
-  ::-webkit-scrollbar-track { background: #07070b; }
-  ::-webkit-scrollbar-thumb { background: #24252f; border-radius: 8px; border: 2px solid #07070b; }
-  ::-webkit-scrollbar-thumb:hover { background: #34354a; }
-
-  /* 明確定義關鍵影格，不依賴 Tailwind CDN 的動態掃描產生
-     （若只在自訂 CSS 中以 animation: name 引用、卻從未在 HTML 出現對應的
-     animate-name class，Tailwind Play CDN 就不會產生該 @keyframes，
-     導致動畫「靜默失敗」，例如 .fade-section 永遠停在 opacity:0） */
-  @keyframes fadeUp {
-    0%   { opacity: 0; transform: translateY(24px); }
-    100% { opacity: 1; transform: translateY(0); }
-  }
-  @keyframes shimmer {
-    0%   { background-position: -200% 0; }
-    100% { background-position: 200% 0; }
-  }
-  @keyframes spinSlow {
-    0%   { transform: rotate(0deg); }
-    100% { transform: rotate(360deg); }
-  }
-  @keyframes marquee {
-    0%   { transform: translateX(0); }
-    100% { transform: translateX(-50%); }
-  }
-  @keyframes pulseRing {
-    0%, 100% { opacity: 0.5; transform: scale(1); }
-    50%      { opacity: 1; transform: scale(1.03); }
-  }
-  @keyframes float1 {
-    0%, 100% { transform: translate(0,0) scale(1); }
-    50%      { transform: translate(40px,-30px) scale(1.08); }
-  }
-  @keyframes float2 {
-    0%, 100% { transform: translate(0,0) scale(1); }
-    50%      { transform: translate(-50px,30px) scale(1.05); }
-  }
-
-  .grain {
-    position: fixed; inset: 0; pointer-events: none; z-index: 60; opacity: 0.035; mix-blend-mode: overlay;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='100' height='100'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
-  }
-
-  .glass {
-    background: linear-gradient(180deg, rgba(255,255,255,0.045), rgba(255,255,255,0.015));
-    backdrop-filter: blur(20px);
-    -webkit-backdrop-filter: blur(20px);
-    border: 1px solid rgba(255,255,255,0.08);
-  }
-
-  .glass-strong {
-    background: rgba(13,14,20,0.72);
-    backdrop-filter: blur(24px) saturate(140%);
-    -webkit-backdrop-filter: blur(24px) saturate(140%);
-  }
-
-  .text-gradient {
-    background: linear-gradient(100deg, #ffffff 10%, #ff8fa3 45%, #7c5cff 85%);
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
-  }
-
-  .card-tilt {
-    transition: transform 0.35s cubic-bezier(0.16,1,0.3,1), border-color 0.35s ease, box-shadow 0.35s ease;
-    transform-style: preserve-3d;
-  }
-
-  .shimmer-btn {
-    position: relative;
-    overflow: hidden;
-    background: linear-gradient(90deg, #ff3d5e, #ff6b81, #ff3d5e);
-    background-size: 200% 100%;
-    animation: shimmer 3.2s linear infinite;
-  }
-  .shimmer-btn::after {
-    content: '';
-    position: absolute; inset: 0;
-    background: linear-gradient(115deg, transparent 30%, rgba(255,255,255,0.35) 48%, transparent 65%);
-    background-size: 250% 100%;
-    animation: shimmer 2.6s linear infinite;
-  }
-
-  .glow-border {
-    position: relative;
-    border-radius: 1.5rem;
-    padding: 1.5px;
-    overflow: hidden;
-    isolation: isolate;
-  }
-  .glow-border::before {
-    content: '';
-    position: absolute;
-    inset: -60%;
-    background: conic-gradient(from 0deg, #ff3d5e, #7c5cff, #22d3ee, #ff3d5e);
-    animation: spinSlow 6s linear infinite;
-    opacity: 0.9;
-    z-index: 0;
-  }
-  .glow-border > * {
-    position: relative;
-    z-index: 1;
-  }
-
-  .fade-section { opacity: 0; }
-  .fade-section.in-view { animation: fadeUp 0.9s cubic-bezier(0.16,1,0.3,1) forwards; }
-
-  .stat-pill {
-    transition: transform 0.25s ease, border-color 0.25s ease, background 0.25s ease;
-  }
-  .stat-pill:hover { transform: translateY(-2px); border-color: rgba(255,255,255,0.22); }
-
-  .nav-link { position: relative; }
-  .nav-link::after {
-    content: ''; position: absolute; left: 0; right: 100%; bottom: -4px; height: 1px;
-    background: linear-gradient(90deg, #ff3d5e, #7c5cff);
-    transition: right 0.3s cubic-bezier(0.16,1,0.3,1);
-  }
-  .nav-link:hover::after { right: 0; }
-
-  .browser-frame {
-    background: linear-gradient(180deg, #16171f, #0d0e14);
-    border: 1px solid rgba(255,255,255,0.08);
-  }
-
-  .accordion-content {
-    max-height: 0;
-    overflow: hidden;
-    transition: max-height 0.4s cubic-bezier(0.16,1,0.3,1);
-  }
-
-  .marquee-track { animation: marquee 30s linear infinite; }
-  .marquee-wrap:hover .marquee-track { animation-play-state: paused; }
-
-  @media (prefers-reduced-motion: reduce) {
-    *, *::before, *::after { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; }
-  }
-
-  input:focus-visible, button:focus-visible, a:focus-visible {
-    outline: 2px solid #ff6b81;
-    outline-offset: 3px;
-    border-radius: 4px;
-  }
-</style>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="./assets/site.css">
 </head>
+<body>
 
-<body class="bg-void text-white/90 font-body antialiased overflow-x-hidden selection:bg-signal">
+<!-- 圖示 -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></symbol>
+  <symbol id="i-music" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></symbol>
+  <symbol id="i-film" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 3v18M17 3v18M3 7.5h4M3 12h18M3 16.5h4M17 7.5h4M17 16.5h4"/></symbol>
+  <symbol id="i-island" viewBox="0 0 24 24"><rect x="7" y="3" width="10" height="4" rx="2"/><rect x="3" y="10" width="18" height="11" rx="3.5"/></symbol>
+  <symbol id="i-bot" viewBox="0 0 24 24"><rect x="4" y="8" width="16" height="12" rx="4"/><path d="M12 8V4M9 13v2M15 13v2"/><circle cx="12" cy="3" r="1"/></symbol>
+  <symbol id="i-wrench" viewBox="0 0 24 24"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.8-3.8a6 6 0 0 1-7.9 7.9l-6.9 6.9a2.1 2.1 0 0 1-3-3l6.9-6.9a6 6 0 0 1 7.9-7.9z"/></symbol>
+  <symbol id="i-sparkle" viewBox="0 0 24 24"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9zM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.6-6.4L21 8"/><path d="M21 3v5h-5"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M7 17 17 7M8 7h9v9"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0zM12 9v4M12 17h.01"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></symbol>
+  <symbol id="i-cookie" viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 10 10 4 4 0 0 1-5-5 4 4 0 0 1-5-5z"/><path d="M8.5 8.5h.01M16 15.5h.01M12 12h.01M11 17h.01M7 14h.01"/></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 2 3.1 6.3 6.9 1-5 4.9 1.2 6.8L12 17.8 5.8 21l1.2-6.8-5-4.9 6.9-1z"/></symbol>
+  <symbol id="i-github" viewBox="0 0 24 24"><path stroke="none" fill="currentColor" d="M12 .5a11.5 11.5 0 0 0-3.6 22.4c.6.1.8-.3.8-.6v-2c-3.2.7-3.9-1.5-3.9-1.5-.5-1.3-1.3-1.7-1.3-1.7-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.7-1.6-2.6-.3-5.3-1.3-5.3-5.7 0-1.3.5-2.3 1.2-3.1-.1-.3-.5-1.5.1-3.1 0 0 1-.3 3.2 1.2a11 11 0 0 1 5.8 0c2.2-1.5 3.2-1.2 3.2-1.2.6 1.6.2 2.8.1 3.1.8.8 1.2 1.9 1.2 3.1 0 4.4-2.7 5.4-5.3 5.7.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A11.5 11.5 0 0 0 12 .5z"/></symbol>
+  <symbol id="i-windows" viewBox="0 0 24 24"><path stroke="none" fill="currentColor" d="M3 5.4 10.4 4.4v7.1H3zM11.4 4.3 21 3v8.5h-9.6zM3 12.5h7.4v7.1L3 18.6zM11.4 12.5H21V21l-9.6-1.3z"/></symbol>
+</svg>
 
-<div class="grain"></div>
+<div class="aurora" aria-hidden="true"><span></span><span></span><span></span></div>
 
-<!-- Ambient background glows -->
-<div class="fixed inset-0 -z-10 overflow-hidden">
-  <div class="absolute -top-40 -left-32 w-[36rem] h-[36rem] bg-signal/20 rounded-full blur-[140px] animate-float1"></div>
-  <div class="absolute top-1/3 -right-40 w-[40rem] h-[40rem] bg-pulse/20 rounded-full blur-[160px] animate-float2"></div>
-  <div class="absolute bottom-0 left-1/4 w-[30rem] h-[30rem] bg-cyan/10 rounded-full blur-[140px] animate-float1"></div>
-  <div class="absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_0%,#07070b_75%)]"></div>
-</div>
-
-<!-- ============ NAVBAR ============ -->
-<header id="navbar" class="fixed top-0 inset-x-0 z-50 transition-all duration-300">
-  <div class="max-w-7xl mx-auto px-5 sm:px-8">
-    <div id="navInner" class="mt-4 rounded-2xl glass-strong border border-white/10 transition-all duration-300">
-      <div class="flex items-center justify-between h-16 px-4 sm:px-6">
-
-        <!-- Logo -->
-        <a href="#top" class="flex items-center gap-3 shrink-0">
-          <img src="./assets/icon.jpg" alt="Downloader 下載器 Logo" class="w-9 h-9 rounded-xl object-cover ring-1 ring-white/15">
-          <span class="font-display font-semibold text-[15px] sm:text-base tracking-tight text-white">Downloader<span class="text-signal">.</span><span class="text-white/50 font-normal">下載器</span></span>
-        </a>
-
-        <!-- Anchor nav -->
-        <nav class="hidden lg:flex items-center gap-8 text-sm text-white/60 font-medium">
-          <a href="#features" class="nav-link hover:text-white transition-colors">特色功能</a>
-          <a href="#install" class="nav-link hover:text-white transition-colors">安裝</a>
-          <a href="#showcase" class="nav-link hover:text-white transition-colors">操作教學</a>
-          <a href="#cookies" class="nav-link hover:text-white transition-colors">年齡限制影片</a>
-          <a href="#faq" class="nav-link hover:text-white transition-colors">常見問題</a>
-          <a href="#changelog" class="nav-link hover:text-white transition-colors">更新日誌</a>
-        </nav>
-
-        <!-- GitHub stats + CTA -->
-        <div class="flex items-center gap-2 sm:gap-3">
-          <a id="ghStatsLink" href="#" target="_blank" rel="noopener"
-             class="hidden md:flex items-center gap-3 rounded-full border border-white/10 bg-white/[0.03] px-3 py-1.5 text-xs font-mono text-white/70 hover:border-white/25 hover:bg-white/[0.06] transition-all">
-            <span class="flex items-center gap-1.5"><i data-lucide="star" class="w-3.5 h-3.5 text-signal"></i><span id="starCount">--</span></span>
-            <span class="w-px h-3 bg-white/15"></span>
-            <span class="flex items-center gap-1.5"><i data-lucide="git-fork" class="w-3.5 h-3.5 text-pulse-soft"></i><span id="forkCount">--</span></span>
-            <span class="w-px h-3 bg-white/15"></span>
-            <span class="flex items-center gap-1.5"><i data-lucide="download" class="w-3.5 h-3.5 text-cyan"></i><span id="downloadCount">--</span></span>
-          </a>
-          <a href="#download" class="inline-flex items-center gap-1.5 rounded-full bg-white text-void text-sm font-semibold px-4 py-2 hover:bg-white/90 transition-colors">
-            <i data-lucide="download" class="w-4 h-4"></i>
-            <span class="hidden sm:inline">立即下載</span>
-          </a>
-        </div>
-      </div>
+<!-- 導覽列 -->
+<header class="nav">
+  <div class="wrap nav-inner glass">
+    <a href="#top" class="brand"><img src="./assets/icon.png" alt="">Downloader <span>下載器</span></a>
+    <nav class="nav-links" aria-label="主選單">
+      <a href="#features">功能</a>
+      <a href="#tour">介面導覽</a>
+      <a href="#island">靈動島</a>
+      <a href="#bot">DC 機器人</a>
+      <a href="#install">安裝</a>
+      <a href="#guides">教學</a>
+      <a href="#faq">常見問題</a>
+      <a href="#changelog">更新日誌</a>
+    </nav>
+    <div class="nav-actions">
+      <a class="icon-btn" data-repo href="https://github.com/SeanHsu324/Downloader" target="_blank" rel="noopener" title="GitHub" aria-label="GitHub 原始碼"><svg class="i"><use href="#i-github"/></svg></a>
+      <button class="icon-btn" id="themeBtn" type="button" title="切換深色 / 淺色" aria-label="切換深色 / 淺色">
+        <svg class="i sun"><use href="#i-sun"/></svg><svg class="i moon"><use href="#i-moon"/></svg>
+      </button>
+      <button class="icon-btn menu-btn" id="menuBtn" type="button" aria-label="選單"><svg class="i"><use href="#i-menu"/></svg></button>
+      <a class="btn btn-primary btn-dl" href="#download"><svg class="i"><use href="#i-download"/></svg>下載</a>
     </div>
   </div>
 </header>
 
 <main id="top">
 
-  <!-- ============ HERO ============ -->
-  <section class="relative pt-40 pb-24 sm:pt-48 sm:pb-32 px-5 sm:px-8">
-    <div class="max-w-7xl mx-auto">
-      <div class="grid lg:grid-cols-2 gap-16 items-center">
-
-        <!-- Left: headline -->
-        <div class="fade-section" style="animation-delay:0.05s">
-          <div class="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.03] px-3.5 py-1.5 text-xs font-mono text-white/60 mb-6">
-            <span class="relative flex h-2 w-2">
-              <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-signal opacity-75"></span>
-              <span class="relative inline-flex rounded-full h-2 w-2 bg-signal"></span>
-            </span>
-            <span id="heroVersionTag">目前版本 v1.2.1</span>
-            <span class="text-white/25">·</span>
-            <span>永久免費</span>
-          </div>
-
-          <h1 class="font-display font-semibold text-[2.75rem] leading-[1.08] sm:text-6xl sm:leading-[1.05] tracking-tight text-white">
-            把整個 YouTube<br>
-            <span class="text-gradient">收進硬碟裡。</span>
-          </h1>
-
-          <p class="mt-6 text-white/55 text-lg leading-relaxed max-w-lg">
-            單一影片、Shorts、播放清單，甚至整個頻道——貼上網址就能下載到最高 4K 畫質與高音質音訊，年齡限制影片也行。下載好的歌曲與影片可以直接在程式裡播放，關掉視窗還有靈動島陪你。開放原始碼，永久不收費。
-          </p>
-
-          <div class="mt-9 flex flex-col sm:flex-row gap-4">
-            <a href="#download" class="shimmer-btn inline-flex items-center justify-center gap-2 rounded-full text-void font-semibold px-7 py-3.5 shadow-glow-signal hover:scale-[1.03] active:scale-[0.98] transition-transform">
-              <i data-lucide="download" class="w-4.5 h-4.5"></i>
-              下載 Windows 版本
-            </a>
-            <a href="#showcase" class="inline-flex items-center justify-center gap-2 rounded-full border border-white/15 text-white/80 font-medium px-7 py-3.5 hover:bg-white/5 hover:border-white/30 transition-all">
-              <i data-lucide="play-circle" class="w-4.5 h-4.5"></i>
-              查看操作教學
-            </a>
-          </div>
-
-          <div class="mt-10 flex flex-wrap items-center gap-x-8 gap-y-3 text-sm text-white/45">
-            <span class="flex items-center gap-2"><i data-lucide="shield-check" class="w-4 h-4 text-white/30"></i>MIT 開源授權</span>
-            <span class="flex items-center gap-2"><i data-lucide="badge-check" class="w-4 h-4 text-white/30"></i>無廣告、無綁定安裝</span>
-            <span class="flex items-center gap-2"><i data-lucide="cpu" class="w-4 h-4 text-white/30"></i>Windows 64 位元</span>
-          </div>
-        </div>
-
-        <!-- Right: app screenshot with rotating glow ring -->
-        <div class="fade-section relative" style="animation-delay:0.2s">
-          <div class="glow-border" id="heroGlow">
-            <div class="browser-frame rounded-[1.5rem] overflow-hidden shadow-2xl">
-              <div class="flex items-center gap-2 px-4 py-3 border-b border-white/8 bg-white/[0.02]">
-                <span class="w-3 h-3 rounded-full bg-[#ff5f56]"></span>
-                <span class="w-3 h-3 rounded-full bg-[#ffbd2e]"></span>
-                <span class="w-3 h-3 rounded-full bg-[#27c93f]"></span>
-                <span class="ml-3 text-[11px] font-mono text-white/30">Downloader 下載器 — v1.2.1</span>
-              </div>
-              <img src="./assets/v1.2/download_dark.png" alt="Downloader 下載器 主畫面截圖：貼上網址後顯示影片預覽" class="w-full object-cover" width="1374" height="910">
-            </div>
-          </div>
-
-          <!-- floating badge cards -->
-          <div class="hidden sm:flex absolute -left-8 top-10 glass rounded-2xl px-4 py-3 items-center gap-3 shadow-xl">
-            <div class="w-9 h-9 rounded-xl bg-signal/15 flex items-center justify-center">
-              <i data-lucide="film" class="w-4.5 h-4.5 text-signal-soft"></i>
-            </div>
-            <div>
-              <p class="text-xs text-white/40">影像畫質</p>
-              <p class="text-sm font-semibold text-white">最高 4K</p>
-            </div>
-          </div>
-
-          <div class="hidden sm:flex absolute -right-6 bottom-10 glass rounded-2xl px-4 py-3 items-center gap-3 shadow-xl">
-            <div class="w-9 h-9 rounded-xl bg-pulse/15 flex items-center justify-center">
-              <i data-lucide="audio-lines" class="w-4.5 h-4.5 text-pulse-soft"></i>
-            </div>
-            <div>
-              <p class="text-xs text-white/40">同時下載</p>
-              <p class="text-sm font-semibold text-white">下載清單・可暫停</p>
-            </div>
-          </div>
-        </div>
-
-      </div>
+<!-- Hero -->
+<section class="hero">
+  <div class="wrap">
+    <a href="#changelog" class="pill glass"><b>NEW</b>DC 音樂機器人、毛玻璃介面全新登場<svg class="i"><use href="#i-arrow"/></svg></a>
+    <h1>下載、聽歌、追劇<br><span class="grad">一個程式全包。</span></h1>
+    <p class="lead">貼上網址，YouTube 影片、Shorts、播放清單到整個頻道都能存成最高 4K 或 MP3。下載完直接在程式裡聽歌、看影集，關掉視窗還有靈動島陪你，甚至能架自己的 Discord 音樂機器人。</p>
+    <div class="hero-cta">
+      <a class="btn btn-primary btn-lg" data-download href="https://github.com/SeanHsu324/Downloader/releases/latest"><svg class="i"><use href="#i-windows"/></svg>免費下載 Windows 版</a>
+      <a class="btn btn-ghost btn-lg" href="#tour">看看介面</a>
     </div>
-  </section>
-
-  <!-- ============ STATS BAR ============ -->
-  <section class="px-5 sm:px-8 -mt-4 sm:mt-4 mb-8">
-    <div class="max-w-5xl mx-auto fade-section">
-      <div class="glass rounded-2xl px-6 sm:px-10 py-7 grid grid-cols-2 sm:grid-cols-4 gap-6 sm:gap-4 text-center">
-        <div class="stat-pill">
-          <p class="font-display text-2xl sm:text-3xl font-semibold text-white" id="statStars">0</p>
-          <p class="text-xs text-white/40 mt-1 flex items-center justify-center gap-1"><i data-lucide="star" class="w-3 h-3"></i>GitHub Stars</p>
-        </div>
-        <div class="stat-pill">
-          <p class="font-display text-2xl sm:text-3xl font-semibold text-white" id="statDownloads">0</p>
-          <p class="text-xs text-white/40 mt-1 flex items-center justify-center gap-1"><i data-lucide="download" class="w-3 h-3"></i>總下載次數</p>
-        </div>
-        <div class="stat-pill">
-          <p class="font-display text-2xl sm:text-3xl font-semibold text-white" id="statForks">0</p>
-          <p class="text-xs text-white/40 mt-1 flex items-center justify-center gap-1"><i data-lucide="git-fork" class="w-3 h-3"></i>Forks</p>
-        </div>
-        <div class="stat-pill">
-          <p class="font-display text-2xl sm:text-3xl font-semibold text-white" id="statVersion">—</p>
-          <p class="text-xs text-white/40 mt-1 flex items-center justify-center gap-1"><i data-lucide="tag" class="w-3 h-3"></i>最新版本</p>
-        </div>
-      </div>
+    <div class="hero-meta">
+      <span><svg class="i"><use href="#i-check"/></svg>永久免費、無廣告</span>
+      <span><svg class="i"><use href="#i-check"/></svg>MIT 開源</span>
+      <span><svg class="i"><use href="#i-check"/></svg>Windows 10 / 11 64 位元</span>
     </div>
-  </section>
-
-  <!-- ============ FEATURES ============ -->
-  <section id="features" class="px-5 sm:px-8 py-24 sm:py-32">
-    <div class="max-w-7xl mx-auto">
-      <div class="max-w-2xl fade-section">
-        <p class="font-mono text-xs text-signal-soft tracking-widest uppercase mb-4">Features</p>
-        <h2 class="font-display text-3xl sm:text-[2.75rem] font-semibold tracking-tight text-white leading-tight">
-          一套工具，涵蓋你所有的下載需求
-        </h2>
-        <p class="mt-4 text-white/50 text-lg">
-          從一支 Shorts 短片到整個頻道的所有作品，Downloader 下載器都能以最高品質完整保存。
-        </p>
-      </div>
-
-      <div class="mt-14 grid sm:grid-cols-2 lg:grid-cols-3 gap-5">
-
-        <div class="feature-card card-tilt glass rounded-2xl p-7 fade-section">
-          <div class="w-11 h-11 rounded-xl bg-signal/15 flex items-center justify-center mb-5"><i data-lucide="clapperboard" class="w-5 h-5 text-signal-soft"></i></div>
-          <h3 class="font-display font-semibold text-lg text-white mb-2">影片、Shorts、播放清單、整個頻道</h3>
-          <p class="text-sm text-white/50 leading-relaxed">貼上任何一種 YouTube 網址都能下載；播放清單與頻道會自動逐支排入下載清單。</p>
-        </div>
-
-        <div class="feature-card card-tilt glass rounded-2xl p-7 fade-section">
-          <div class="w-11 h-11 rounded-xl bg-pulse/15 flex items-center justify-center mb-5"><i data-lucide="sparkles" class="w-5 h-5 text-pulse-soft"></i></div>
-          <h3 class="font-display font-semibold text-lg text-white mb-2">最高 4K 畫質</h3>
-          <p class="text-sm text-white/50 leading-relaxed">自動抓取影片提供的最高解析度；也可以選 1080p、720p 等較小的畫質節省空間。</p>
-        </div>
-
-        <div class="feature-card card-tilt glass rounded-2xl p-7 fade-section">
-          <div class="w-11 h-11 rounded-xl bg-cyan/15 flex items-center justify-center mb-5"><i data-lucide="shield-alert" class="w-5 h-5 text-cyan"></i></div>
-          <h3 class="font-display font-semibold text-lg text-white mb-2">年齡限制影片</h3>
-          <p class="text-sm text-white/50 leading-relaxed">設定 cookie 後，年齡限制影片同樣能下載到最高畫質。<a href="#cookies" class="text-white/80 underline">設定方式</a></p>
-        </div>
-
-        <div class="feature-card card-tilt glass rounded-2xl p-7 fade-section">
-          <div class="w-11 h-11 rounded-xl bg-signal/15 flex items-center justify-center mb-5"><i data-lucide="list-checks" class="w-5 h-5 text-signal-soft"></i></div>
-          <h3 class="font-display font-semibold text-lg text-white mb-2">下載清單</h3>
-          <p class="text-sm text-white/50 leading-relaxed">可同時下載多部影片，隨時暫停、繼續或取消；完成的項目會留在下載紀錄。</p>
-        </div>
-
-        <div class="feature-card card-tilt glass rounded-2xl p-7 fade-section">
-          <div class="w-11 h-11 rounded-xl bg-pulse/15 flex items-center justify-center mb-5"><i data-lucide="eye" class="w-5 h-5 text-pulse-soft"></i></div>
-          <h3 class="font-display font-semibold text-lg text-white mb-2">下載前預覽</h3>
-          <p class="text-sm text-white/50 leading-relaxed">貼上網址後先顯示標題、縮圖、長度與最高畫質，確認是對的影片再下載。</p>
-        </div>
-
-        <div class="feature-card card-tilt glass rounded-2xl p-7 fade-section">
-          <div class="w-11 h-11 rounded-xl bg-cyan/15 flex items-center justify-center mb-5"><i data-lucide="music" class="w-5 h-5 text-cyan"></i></div>
-          <h3 class="font-display font-semibold text-lg text-white mb-2">MP3 音訊與字幕</h3>
-          <p class="text-sm text-white/50 leading-relaxed">只要聲音就選 MP3（192kbps）；下載影片時可一併下載中文 / 英文字幕。</p>
-        </div>
-
-        <div class="feature-card card-tilt glass rounded-2xl p-7 fade-section">
-          <div class="w-11 h-11 rounded-xl bg-pulse/15 flex items-center justify-center mb-5"><i data-lucide="wrench" class="w-5 h-5 text-pulse-soft"></i></div>
-          <h3 class="font-display font-semibold text-lg text-white mb-2">其他工具</h3>
-          <p class="text-sm text-white/50 leading-relaxed">PDF ⇄ Word、擷取音訊（MP3 / M4A / WAV）、把影片轉成舊電腦和電視都能播放的 H.264 MP4。</p>
-        </div>
-
-        <div class="feature-card card-tilt glass rounded-2xl p-7 fade-section">
-          <div class="w-11 h-11 rounded-xl bg-signal/15 flex items-center justify-center mb-5"><i data-lucide="headphones" class="w-5 h-5 text-signal-soft"></i></div>
-          <h3 class="font-display font-semibold text-lg text-white mb-2">音樂播放與直接播放 <span class="ml-1 align-middle text-[10px] font-mono text-signal-soft border border-signal/40 rounded-full px-2 py-0.5">NEW</span></h3>
-          <p class="text-sm text-white/50 leading-relaxed">播放下載的 MP3 / MP4、建立歌單；貼上 YouTube 網址不必下載就能播放聲音，還能和本機歌曲放進同一個歌單。</p>
-        </div>
-
-        <div class="feature-card card-tilt glass rounded-2xl p-7 fade-section">
-          <div class="w-11 h-11 rounded-xl bg-pulse/15 flex items-center justify-center mb-5"><i data-lucide="tv" class="w-5 h-5 text-pulse-soft"></i></div>
-          <h3 class="font-display font-semibold text-lg text-white mb-2">影院 <span class="ml-1 align-middle text-[10px] font-mono text-signal-soft border border-signal/40 rounded-full px-2 py-0.5">NEW</span></h3>
-          <p class="text-sm text-white/50 leading-relaxed">一個資料夾就是一部作品，自訂封面，記住每一集看到哪裡，下次一鍵繼續看。</p>
-        </div>
-
-        <div class="feature-card card-tilt glass rounded-2xl p-7 fade-section sm:col-span-2 lg:col-span-2">
-          <div class="flex flex-col lg:flex-row gap-6 lg:items-center">
-            <div class="lg:w-1/2">
-              <div class="w-11 h-11 rounded-xl bg-cyan/15 flex items-center justify-center mb-5"><i data-lucide="pill" class="w-5 h-5 text-cyan"></i></div>
-              <h3 class="font-display font-semibold text-lg text-white mb-2">靈動島 <span class="ml-1 align-middle text-[10px] font-mono text-signal-soft border border-signal/40 rounded-full px-2 py-0.5">NEW</span></h3>
-              <p class="text-sm text-white/50 leading-relaxed">關閉主視窗後，在螢幕邊緣顯示播放與下載進度。面板裡有剪貼簿紀錄、檔案架、提醒、專注計時、CPU / GPU 使用量，還能控制 Spotify、瀏覽器的播放，並顯示 Claude Code / Codex 的工作狀態。</p>
-            </div>
-            <div class="lg:w-1/2 flex flex-col items-center gap-3">
-              <img src="./assets/v1.2/island_tab_music.png" alt="靈動島收起時的凸片：顯示正在播放的歌曲" class="w-[260px] max-w-full" width="384" height="48" loading="lazy">
-              <img src="./assets/v1.2/island_panel_widgets.png" alt="靈動島面板：時鐘、CPU / GPU / 記憶體、專注計時" class="w-full max-w-[420px]" width="550" height="240" loading="lazy">
-            </div>
-          </div>
-        </div>
-
-        <div class="feature-card card-tilt glass rounded-2xl p-7 fade-section">
-          <div class="w-11 h-11 rounded-xl bg-cyan/15 flex items-center justify-center mb-5"><i data-lucide="refresh-cw" class="w-5 h-5 text-cyan"></i></div>
-          <h3 class="font-display font-semibold text-lg text-white mb-2">自動更新</h3>
-          <p class="text-sm text-white/50 leading-relaxed">啟動時檢查新版本，一般更新只需下載約 10MB；更新失敗會自動還原，不會弄壞程式。</p>
-        </div>
-
-      </div>
+    <div class="hero-shot">
+      <div class="window"><img data-shot="download" src="./assets/v1.3/download_dark.png" alt="Downloader 下載頁截圖" width="1374" height="910"></div>
+      <img class="float-island" src="./assets/v1.3/island_tab_music.png" alt="靈動島顯示正在播放的歌曲" width="423" height="61">
     </div>
-  </section>
+    <div class="stats glass reveal">
+      <div class="stat"><strong id="statDownloads">0</strong><span>總下載次數</span></div>
+      <div class="stat"><strong id="statStars">0</strong><span>GitHub Stars</span></div>
+      <div class="stat"><strong id="statForks">0</strong><span>Forks</span></div>
+      <div class="stat"><strong data-version>—</strong><span>最新版本</span></div>
+    </div>
+  </div>
+</section>
 
-  <!-- ============ INSTALL ============ -->
-  <section id="install" class="px-5 sm:px-8 py-24 sm:py-32 border-t border-white/5">
-    <div class="max-w-7xl mx-auto">
-      <div class="max-w-2xl fade-section">
-        <p class="font-mono text-xs text-cyan tracking-widest uppercase mb-4">Install</p>
-        <h2 class="font-display text-3xl sm:text-[2.75rem] font-semibold tracking-tight text-white leading-tight">安裝只要三步</h2>
-        <p class="mt-4 text-white/50 text-lg">需要 Windows 10 以上（64 位元）。安裝程式會自動下載主程式與需要的工具（FFmpeg 等）。</p>
-      </div>
+<!-- 功能 -->
+<section id="features">
+  <div class="wrap">
+    <div class="head reveal">
+      <span class="eyebrow">Features</span>
+      <h2>不只是下載器。</h2>
+      <p class="lead">從一支 Shorts 到整個頻道都能完整保存，下載完的東西也有地方好好聽、好好看。</p>
+    </div>
+    <div class="bento">
+      <article class="card glass c-4 reveal">
+        <div class="ic"><svg class="i"><use href="#i-download"/></svg></div>
+        <h3>貼上網址，什麼都能下載</h3>
+        <p>單一影片、Shorts、播放清單、整個頻道。貼上後先預覽標題、縮圖、長度與最高畫質，確認無誤再下載；播放清單和頻道會自動逐支排進下載清單。</p>
+        <div class="chips"><span class="chip">最高 4K</span><span class="chip">MP3 192kbps</span><span class="chip">中 / 英字幕</span><span class="chip">年齡限制影片</span><span class="chip">拖曳網址</span><span class="chip">自動帶入剪貼簿</span></div>
+      </article>
+      <article class="card glass c-2 reveal">
+        <div class="ic"><svg class="i"><use href="#i-list"/></svg></div>
+        <h3>下載清單</h3>
+        <p>同時下載 1–3 部，隨時暫停、繼續或取消；完成的項目留在下載紀錄。</p>
+      </article>
+      <article class="card glass c-3 reveal">
+        <div class="ic"><svg class="i"><use href="#i-music"/></svg></div>
+        <h3>音樂播放器</h3>
+        <p>自動列出下載的 MP3 / MP4，建立歌單與最愛。貼上 YouTube 網址不必下載就能直接播放，還能和本機歌曲放進同一個歌單。</p>
+      </article>
+      <article class="card glass c-3 reveal">
+        <div class="ic"><svg class="i"><use href="#i-film"/></svg></div>
+        <h3>影院</h3>
+        <p>一個資料夾就是一部作品：自訂封面、記住每一集看到哪裡，點一下就從上次的地方繼續，播完自動接下一集。</p>
+      </article>
+      <article class="card glass c-2 reveal">
+        <div class="ic"><svg class="i"><use href="#i-island"/></svg></div>
+        <h3>靈動島 <span class="tag">NEW</span></h3>
+        <p>關掉視窗後縮到螢幕邊緣，播放、下載、剪貼簿、提醒都在這；Spotify、YouTube 的播放也看得到。</p>
+      </article>
+      <article class="card glass c-2 reveal">
+        <div class="ic"><svg class="i"><use href="#i-bot"/></svg></div>
+        <h3>DC 音樂機器人 <span class="tag">NEW</span></h3>
+        <p>在自己電腦上架 Discord 音樂機器人，伺服器的大家都能 /play 點歌；需要時再下載擴充。</p>
+      </article>
+      <article class="card glass c-2 reveal">
+        <div class="ic"><svg class="i"><use href="#i-wrench"/></svg></div>
+        <h3>其他工具</h3>
+        <p>PDF ⇄ Word、擷取音訊（MP3 / M4A / WAV）、轉成到處都能播的 H.264 MP4。</p>
+      </article>
+      <article class="card glass c-3 reveal">
+        <div class="ic"><svg class="i"><use href="#i-sparkle"/></svg></div>
+        <h3>毛玻璃介面</h3>
+        <p>深色、淺色或跟隨 Windows；自選主題色和背後流動的三色漸層，每個人的 Downloader 都長得不一樣。</p>
+      </article>
+      <article class="card glass c-3 reveal">
+        <div class="ic"><svg class="i"><use href="#i-refresh"/></svg></div>
+        <h3>自動更新，資料不外流</h3>
+        <p>啟動時檢查新版本，一般更新只要約 10 MB，失敗會自動還原。程式不蒐集、不上傳任何資料，所有下載與轉檔都在你的電腦上完成。</p>
+      </article>
+    </div>
+  </div>
+</section>
 
-      <ol class="mt-14 grid lg:grid-cols-3 gap-5">
-        <li class="glass rounded-2xl p-7 fade-section">
-          <span class="font-mono text-xs text-signal-soft">STEP 01</span>
-          <h3 class="font-display font-semibold text-white mt-1.5">下載 DownloadSetup.exe</h3>
-          <p class="text-sm text-white/50 mt-2 leading-relaxed">按下方的「<a href="#download" class="text-white/80 underline">下載 Windows 版本</a>」，取得最新版的安裝程式。</p>
-        </li>
-        <li class="glass rounded-2xl p-7 fade-section">
-          <span class="font-mono text-xs text-pulse-soft">STEP 02</span>
-          <h3 class="font-display font-semibold text-white mt-1.5">執行安裝程式</h3>
-          <p class="text-sm text-white/50 mt-2 leading-relaxed">雙擊 DownloadSetup.exe。如果 Windows 跳出警告，請看下方的說明繼續執行。</p>
-        </li>
-        <li class="glass rounded-2xl p-7 fade-section">
-          <span class="font-mono text-xs text-cyan">STEP 03</span>
-          <h3 class="font-display font-semibold text-white mt-1.5">開始使用</h3>
-          <p class="text-sm text-white/50 mt-2 leading-relaxed">安裝完成後從桌面捷徑開啟 Downloader。之後有新版本時，程式會提示你一鍵更新。</p>
-        </li>
-      </ol>
-
-      <!-- SmartScreen warning -->
-      <div class="mt-20 grid lg:grid-cols-2 gap-16 items-center">
-        <div class="fade-section order-2 lg:order-1">
-          <div class="grid grid-cols-2 gap-4">
-            <figure class="glass rounded-2xl p-3">
-              <img src="./assets/Pop-up_warning_image_1_1.png" alt="SmartScreen 警告：點擊「其他資訊」" class="w-full rounded-xl" loading="lazy">
-              <figcaption class="text-xs text-white/45 mt-2 text-center">① 點「其他資訊」</figcaption>
-            </figure>
-            <figure class="glass rounded-2xl p-3">
-              <img src="./assets/Pop-up_warning_image_1_2.png" alt="SmartScreen 警告：點擊「仍要執行」" class="w-full rounded-xl" loading="lazy">
-              <figcaption class="text-xs text-white/45 mt-2 text-center">② 點「仍要執行」</figcaption>
-            </figure>
-            <figure class="glass rounded-2xl p-3 col-span-2">
-              <img src="./assets/Pop-up_warning_image_2_1.png" alt="開啟檔案 - 安全性警告：點擊「執行」" class="w-full max-w-sm mx-auto rounded-xl" loading="lazy">
-              <figcaption class="text-xs text-white/45 mt-2 text-center">如果出現這個視窗，點「執行」</figcaption>
-            </figure>
-          </div>
+<!-- 介面導覽 -->
+<section id="tour">
+  <div class="wrap">
+    <div class="head center reveal">
+      <span class="eyebrow">Walkthrough</span>
+      <h2>介面導覽</h2>
+      <p class="lead">左側選單切換功能。截圖會跟著右上角的深色 / 淺色切換。</p>
+    </div>
+    <div class="tabs glass reveal" role="tablist">
+      <button class="tab" role="tab" data-tab="download" aria-selected="true">下載</button>
+      <button class="tab" role="tab" data-tab="music" aria-selected="false">音樂</button>
+      <button class="tab" role="tab" data-tab="cinema" aria-selected="false">影院</button>
+      <button class="tab" role="tab" data-tab="island" aria-selected="false">靈動島</button>
+      <button class="tab" role="tab" data-tab="dcbot" aria-selected="false">DC 機器人</button>
+      <button class="tab" role="tab" data-tab="tools" aria-selected="false">其他工具</button>
+      <button class="tab" role="tab" data-tab="settings" aria-selected="false">設定</button>
+    </div>
+    <div class="tour reveal">
+      <div class="window"><img id="tourShot" data-shot="download" src="./assets/v1.3/download_dark.png" alt="下載頁截圖" width="1374" height="910" loading="lazy"></div>
+      <div class="tour-text glass">
+        <div class="tour-panel" data-panel="download">
+          <h3>下載</h3>
+          <ol>
+            <li><span><b>貼上網址。</b>複製 YouTube 網址後回到程式就會自動帶入，也可以把網址拖進視窗。<a class="link" href="#guides">怎麼取得網址？</a></span></li>
+            <li><span><b>確認預覽，選格式與畫質。</b>MP4 影片或 MP3 音訊，預設最高畫質，可勾選下載字幕。</span></li>
+            <li><span><b>加入下載。</b>到「下載清單」看進度，可暫停、繼續或取消。</span></li>
+          </ol>
+          <p class="note">下載前請確認硬碟空間足夠；4K 影片一部可能就有好幾 GB。</p>
         </div>
-
-        <div class="fade-section order-1 lg:order-2">
-          <p class="font-mono text-xs text-cyan tracking-widest uppercase mb-4">Good to know</p>
-          <h2 class="font-display text-3xl sm:text-[2.5rem] font-semibold tracking-tight text-white leading-tight">
-            看到安全性警告？<br class="hidden sm:block">這是正常現象。
-          </h2>
-          <p class="mt-5 text-white/55 leading-relaxed">
-            程式碼簽章憑證需要付費，為了讓大家免費使用，本軟體沒有申請，所以 Windows 會顯示「不明的發行者」。
-          </p>
-          <div class="mt-6 space-y-4">
-            <div class="flex items-start gap-3">
-              <div class="w-6 h-6 rounded-full bg-signal/15 flex items-center justify-center mt-0.5 shrink-0"><i data-lucide="mouse-pointer-click" class="w-3.5 h-3.5 text-signal-soft"></i></div>
-              <p class="text-sm text-white/55">點紅框標示的「其他資訊」，再點「仍要執行」即可。</p>
-            </div>
-            <div class="flex items-start gap-3">
-              <div class="w-6 h-6 rounded-full bg-pulse/15 flex items-center justify-center mt-0.5 shrink-0"><i data-lucide="github" class="w-3.5 h-3.5 text-pulse-soft"></i></div>
-              <p class="text-sm text-white/55">原始碼完全公開於 GitHub，若有疑慮，歡迎自行檢視並打包。</p>
-            </div>
-            <div class="flex items-start gap-3">
-              <div class="w-6 h-6 rounded-full bg-cyan/15 flex items-center justify-center mt-0.5 shrink-0"><i data-lucide="lock" class="w-3.5 h-3.5 text-cyan"></i></div>
-              <p class="text-sm text-white/55">程式不會蒐集或上傳任何資料，所有下載與轉檔都在你的電腦上完成。</p>
-            </div>
-          </div>
+        <div class="tour-panel" data-panel="music" hidden>
+          <h3>音樂</h3>
+          <ol>
+            <li><span><b>全部歌曲：</b>自動列出下載資料夾裡的 MP3 / MP4（MP4 只播放聲音），也能加入其他音樂資料夾。</span></li>
+            <li><span><b>直接播放：</b>貼上 YouTube 影片或播放清單網址，不必下載就能聽。會預先暫存下一首，關閉程式時自動清除。</span></li>
+            <li><span><b>歌單與最愛：</b>右鍵「加入歌單」，本機歌曲和網址可以放在同一個歌單，拖曳就能排序。</span></li>
+          </ol>
+          <p class="note">第一次播放時會下載播放元件（約 30 MB），之後就不用再下載。</p>
+        </div>
+        <div class="tour-panel" data-panel="cinema" hidden>
+          <h3>影院</h3>
+          <ol>
+            <li><span><b>新增作品：</b>把影集、動畫或課程的資料夾拖進來，一個資料夾就是一部作品，影片依集數排序。</span></li>
+            <li><span><b>自訂封面：</b>用資料夾裡的圖片、自己挑一張，或從影片擷取畫面。</span></li>
+            <li><span><b>記住進度：</b>每一集看到哪裡都會記下來，點作品就從上次的地方繼續，播完自動接下一集。</span></li>
+          </ol>
+        </div>
+        <div class="tour-panel" data-panel="island" hidden>
+          <h3>靈動島</h3>
+          <ol>
+            <li><span><b>叫出靈動島：</b>關閉主視窗後，有播放或下載時會在螢幕邊緣顯示小凸片；滑鼠停在靈動島那一邊的中央也能叫出來。</span></li>
+            <li><span><b>播放：</b>面板可以暫停、切歌、關閉播放；Spotify 或瀏覽器在播放時會顯示歌名與縮圖，把它的視窗最小化後才出現。</span></li>
+            <li><span><b>移動位置：</b>按住 Alt 拖曳，可以停在上方、左右兩側或上方的兩個角落；也可以在這一頁直接選。</span></li>
+            <li><span><b>自訂：</b>六種主題（含半透明玻璃）、浮動膠囊或瀏海造型、凸片要顯示哪些活動、面板要哪些分頁。</span></li>
+          </ol>
+        </div>
+        <div class="tour-panel" data-panel="dcbot" hidden>
+          <h3>DC 音樂機器人</h3>
+          <ol>
+            <li><span><b>下載擴充：</b>機器人的元件不放在主程式裡，按「下載擴充」（約 10 MB），之後每次開程式自動更新。</span></li>
+            <li><span><b>貼上 Token：</b>在 Discord 開發者入口建立機器人，把 Token 貼進來；Token 會用你的 Windows 帳戶加密保存。</span></li>
+            <li><span><b>啟動、邀請、點歌：</b>按「啟動機器人」，上線後邀請到伺服器，大家就能用 <code>/play</code> 點歌；開放媒體庫後還能用 <code>/library</code> 播你電腦裡的音樂。</span></li>
+          </ol>
+          <p class="note">可以設定預設音量、開程式時自動啟動、把記錄轉發到指定頻道。<a class="link" href="#bot">完整介紹</a></p>
+        </div>
+        <div class="tour-panel" data-panel="tools" hidden>
+          <h3>其他工具</h3>
+          <ol>
+            <li><span><b>Word ⇄ PDF：</b>PDF 轉 Word（.docx）；Word 轉 PDF 需要電腦有安裝 Microsoft Word。</span></li>
+            <li><span><b>擷取音訊：</b>從影片取出聲音，存成 MP3、M4A 或 WAV。</span></li>
+            <li><span><b>轉成相容格式：</b>4K / 2K 影片多半是 VP9 或 AV1，舊電腦、電視和剪輯軟體可能不支援；轉成 H.264 MP4 幾乎都能播。</span></li>
+          </ol>
+          <p class="note">可以一次拖進多個檔案或整個資料夾，結果存在原檔旁邊，不會覆蓋原檔。</p>
+        </div>
+        <div class="tour-panel" data-panel="settings" hidden>
+          <h3>設定</h3>
+          <ol>
+            <li><span><b>外觀：</b>深色、淺色或跟隨 Windows；主題色、背景漸層與流動效果。</span></li>
+            <li><span><b>下載：</b>預設存到桌面的「youtube下載」資料夾，可隨時變更；同時下載數量 1–3 部。</span></li>
+            <li><span><b>登入與日誌：</b>設定 cookie 下載年齡限制影片；出問題時在「執行日誌」查看並回報。</span></li>
+          </ol>
         </div>
       </div>
     </div>
-  </section>
+  </div>
+</section>
 
-  <!-- ============ SHOWCASE / TUTORIAL ============ -->
-  <section id="showcase" class="px-5 sm:px-8 py-24 sm:py-32 border-t border-white/5">
-    <div class="max-w-7xl mx-auto">
-      <div class="max-w-2xl fade-section">
-        <p class="font-mono text-xs text-pulse-soft tracking-widest uppercase mb-4">Walkthrough</p>
-        <h2 class="font-display text-3xl sm:text-[2.75rem] font-semibold tracking-tight text-white leading-tight">操作教學</h2>
-        <p class="mt-4 text-white/50 text-lg">左側選單切換功能，介面支援深色 / 淺色模式與自訂主題色。</p>
-      </div>
-
-      <!-- Tabs -->
-      <div class="mt-12 fade-section">
-        <div role="tablist" aria-label="介面一覽" class="flex flex-wrap gap-2">
-          <button role="tab" data-tab="download" aria-selected="true" class="tab-btn rounded-full px-4 py-2 text-sm font-medium border border-white/15">下載</button>
-          <button role="tab" data-tab="music" aria-selected="false" class="tab-btn rounded-full px-4 py-2 text-sm font-medium border border-white/15">音樂</button>
-          <button role="tab" data-tab="cinema" aria-selected="false" class="tab-btn rounded-full px-4 py-2 text-sm font-medium border border-white/15">影院</button>
-          <button role="tab" data-tab="island" aria-selected="false" class="tab-btn rounded-full px-4 py-2 text-sm font-medium border border-white/15">靈動島</button>
-          <button role="tab" data-tab="tools" aria-selected="false" class="tab-btn rounded-full px-4 py-2 text-sm font-medium border border-white/15">其他工具</button>
-          <button role="tab" data-tab="settings" aria-selected="false" class="tab-btn rounded-full px-4 py-2 text-sm font-medium border border-white/15">設定</button>
-          <span class="flex-1"></span>
-          <button id="themeToggle" type="button" class="rounded-full px-4 py-2 text-sm text-white/60 border border-white/10 hover:text-white inline-flex items-center gap-2"><i data-lucide="sun-moon" class="w-4 h-4"></i><span>切換淺色截圖</span></button>
+<!-- 靈動島 -->
+<section id="island">
+  <div class="wrap">
+    <div class="island-stage reveal">
+      <div>
+        <span class="eyebrow">Dynamic Island</span>
+        <h2>關掉視窗，<br>它還在螢幕邊緣陪你。</h2>
+        <p class="lead">主視窗關掉後程式縮成一顆靈動島：沒事時藏起來，有播放、下載或提醒時探出頭；滑鼠移過去就展開面板。</p>
+        <div class="island-feats">
+          <div><b>播放控制</b>本機音樂，還能顯示並控制 Spotify、瀏覽器的播放（含縮圖）；那個視窗開著時自動讓開</div>
+          <div><b>下載進度</b>不用打開主視窗也看得到</div>
+          <div><b>剪貼簿與檔案架</b>複製過的文字、暫放的檔案隨手可取</div>
+          <div><b>提醒與專注計時</b>番茄鐘、時鐘、CPU / GPU / 記憶體</div>
+          <div><b>AI 助手狀態</b>顯示 Claude Code / Codex 是否在工作</div>
+          <div><b>停靠位置</b>上方、左右兩側或上方角落，停在兩側時文字會轉成直的；瀏海造型會貼著螢幕邊緣</div>
         </div>
+      </div>
+      <div class="island-demo">
+        <img src="./assets/v1.3/island_panel_music.png" alt="靈動島的播放面板" width="598" height="221" loading="lazy">
+        <img src="./assets/v1.3/island_panel_widgets.png" alt="靈動島的小工具面板：時鐘、系統資源、專注計時" width="598" height="274" loading="lazy">
+      </div>
+    </div>
+  </div>
+</section>
 
-        <div class="mt-6 grid lg:grid-cols-5 gap-8 items-start">
-          <div class="lg:col-span-3 glow-border">
-            <div class="browser-frame rounded-[1.5rem] overflow-hidden">
-              <img id="tabShot" src="./assets/v1.2/download_dark.png" alt="下載頁截圖" class="w-full" width="1374" height="910" loading="lazy">
+<!-- DC 機器人 -->
+<section id="bot">
+  <div class="wrap">
+    <div class="head reveal">
+      <span class="eyebrow">Discord Music Bot <span class="tag">NEW</span></span>
+      <h2>你的伺服器，<span class="grad">你的音樂機器人。</span></h2>
+      <p class="lead">不用租主機、不用寫程式。Downloader 開著（包括縮到靈動島）時，機器人就在你的電腦上執行，伺服器裡的大家都能點歌。機器人是選用的擴充，需要的人再下載就好。</p>
+    </div>
+    <div class="bot">
+      <div>
+        <div class="steps">
+          <div class="step glass reveal"><span class="n">01</span><div><h3>建立機器人</h3><p>到 <a class="link" href="https://discord.com/developers/applications" target="_blank" rel="noopener">Discord 開發者入口</a> 按「New Application」，左側選「Bot」→「Reset Token」複製 Token。</p></div></div>
+          <div class="step glass reveal"><span class="n">02</span><div><h3>下載擴充、貼上 Token</h3><p>在「DC 音樂機器人」頁按「下載擴充」（約 10 MB，之後每次開程式自動更新），再貼上 Token。Token 用你的 Windows 帳戶加密存在本機，不會上傳；它等同密碼，不要給別人。</p></div></div>
+          <div class="step glass reveal"><span class="n">03</span><div><h3>啟動、邀請、點歌</h3><p>按「啟動機器人」，上線後按「邀請到伺服器」。可以設定預設音量、開程式時自動啟動、把記錄轉發到文字頻道。</p></div></div>
+        </div>
+      </div>
+      <div class="reveal">
+        <div class="discord" aria-label="Discord 對話示意">
+          <div class="dm">
+            <div class="av" style="background:#e67e22">小</div>
+            <div><div class="who">小明<time>今天 21:04</time></div><span class="slash">/play</span> 午後陽光 piano</div>
+          </div>
+          <div class="dm">
+            <div class="av"><img src="./assets/icon.png" alt=""></div>
+            <div><div class="who">Downloader<em>APP</em><time>今天 21:04</time></div>🎵 開始播放：午後陽光 — Piano Notes</div>
+          </div>
+          <div class="dm">
+            <div class="av" style="background:#9b59b6">阿</div>
+            <div><div class="who">阿華<time>今天 21:06</time></div><span class="slash">@Downloader</span> 這是什麼機器人？</div>
+          </div>
+          <div class="dm">
+            <div class="av"><img src="./assets/icon.png" alt=""></div>
+            <div><div class="who">Downloader<em>APP</em><time>今天 21:06</time></div>
+              <div class="embed"><b>🎧 也想要自己的音樂機器人？</b><p>免費下載 <a href="#download">Downloader</a>：影音下載、音樂播放，還能架這個機器人<br>作者：<a href="https://github.com/SeanHsu324" target="_blank" rel="noopener">SeanHsu324</a></p></div>
             </div>
           </div>
-          <div class="lg:col-span-2 space-y-4">
-            <div class="tab-panel" data-panel="download">
-              <ol class="space-y-4 text-sm text-white/60 leading-relaxed">
-                <li class="glass rounded-2xl p-5"><span class="font-mono text-xs text-signal-soft">01</span><p class="mt-1"><b class="text-white">貼上網址。</b>複製 YouTube 網址後回到程式，網址會自動帶入；也可以直接把網址拖進視窗。<a href="#get-url" class="underline text-white/80">怎麼取得網址？</a></p></li>
-                <li class="glass rounded-2xl p-5"><span class="font-mono text-xs text-pulse-soft">02</span><p class="mt-1"><b class="text-white">確認預覽，選格式與畫質。</b>MP4 影片或 MP3 音訊；畫質預設為最高畫質，可勾選下載字幕。</p></li>
-                <li class="glass rounded-2xl p-5"><span class="font-mono text-xs text-cyan">03</span><p class="mt-1"><b class="text-white">加入下載。</b>到「下載清單」查看進度，可暫停、繼續或取消。下載前請確認硬碟空間足夠。</p></li>
-              </ol>
-            </div>
-            <div class="tab-panel hidden" data-panel="music">
-              <ul class="space-y-4 text-sm text-white/60 leading-relaxed">
-                <li class="glass rounded-2xl p-5"><b class="text-white">全部歌曲：</b>自動列出下載資料夾裡的 MP3 / MP4（MP4 只播放聲音），也可以加入其他音樂資料夾。</li>
-                <li class="glass rounded-2xl p-5"><b class="text-white">直接播放：</b>貼上 YouTube 影片或播放清單網址，不必下載就能播放聲音。播放時會暫存在電腦裡、預先存好下一首，重複播放不用再連線；關閉程式時自動清除。</li>
-                <li class="glass rounded-2xl p-5"><b class="text-white">歌單與最愛：</b>右鍵「加入歌單」，本機歌曲和網址可以放在同一個歌單；在歌單裡可以拖曳排序。</li>
-                <li class="text-xs text-white/40 px-1">第一次播放時會下載播放元件（約 30 MB），之後就不用再下載。</li>
-              </ul>
-            </div>
-            <div class="tab-panel hidden" data-panel="cinema">
-              <ul class="space-y-4 text-sm text-white/60 leading-relaxed">
-                <li class="glass rounded-2xl p-5"><b class="text-white">新增作品：</b>把影集、動畫或課程的資料夾拖進來，一個資料夾就是一部作品，裡面的影片依集數排序。</li>
-                <li class="glass rounded-2xl p-5"><b class="text-white">自訂封面：</b>使用資料夾裡的圖片、自己挑一張，或從影片擷取畫面。</li>
-                <li class="glass rounded-2xl p-5"><b class="text-white">記住進度：</b>每一集看到哪裡都會記下來，點作品就從上次的地方繼續，播完自動接下一集。</li>
-              </ul>
-            </div>
-            <div class="tab-panel hidden" data-panel="island">
-              <ul class="space-y-4 text-sm text-white/60 leading-relaxed">
-                <li class="glass rounded-2xl p-5"><b class="text-white">叫出靈動島：</b>關閉主視窗後，有播放或下載時會在螢幕頂端顯示小凸片；滑鼠停在頂端中央也能叫出來，移到凸片上展開面板。</li>
-                <li class="glass rounded-2xl p-5"><b class="text-white">移動位置：</b>按住 Alt 拖曳，可以放到任一邊或四個角落；也可以在「靈動島」頁直接選擇。</li>
-                <li class="glass rounded-2xl p-5"><b class="text-white">自訂：</b>六種主題（含半透明玻璃）、瀏海造型、凸片要顯示哪些活動、面板要哪些分頁，都在「靈動島」頁設定。</li>
-                <li class="px-1"><img src="./assets/v1.2/island_panel_music.png" alt="靈動島面板：正在播放的歌曲與控制按鈕" class="w-full max-w-[420px]" width="550" height="185" loading="lazy"></li>
-              </ul>
-            </div>
-            <div class="tab-panel hidden" data-panel="tools">
-              <ul class="space-y-4 text-sm text-white/60 leading-relaxed">
-                <li class="glass rounded-2xl p-5"><b class="text-white">Word ⇄ PDF：</b>PDF 轉成 Word（.docx）；Word 轉 PDF 需要電腦有安裝 Microsoft Word。</li>
-                <li class="glass rounded-2xl p-5"><b class="text-white">擷取音訊：</b>從影片取出聲音，存成 MP3、M4A 或 WAV。</li>
-                <li class="glass rounded-2xl p-5"><b class="text-white">轉成相容格式：</b>4K / 2K 影片通常是 VP9 或 AV1 格式，舊電腦、電視或剪輯軟體可能無法播放；轉成 H.264 MP4 後幾乎都能播。</li>
-                <li class="text-xs text-white/40 px-1">可一次拖進多個檔案或整個資料夾，結果存在原檔案旁邊，不會覆蓋原檔。</li>
-              </ul>
-            </div>
-            <div class="tab-panel hidden" data-panel="settings">
-              <ul class="space-y-4 text-sm text-white/60 leading-relaxed">
-                <li class="glass rounded-2xl p-5"><b class="text-white">外觀：</b>深色、淺色或跟隨 Windows，並可自選主題色。</li>
-                <li class="glass rounded-2xl p-5"><b class="text-white">下載位置：</b>預設為桌面的「youtube下載」資料夾，可隨時變更；同時下載數量可設 1–3 部。</li>
-                <li class="glass rounded-2xl p-5"><b class="text-white">登入：</b>設定 cookie 以下載年齡限制影片，見<a href="#cookies" class="underline text-white/80">下方教學</a>。</li>
-                <li class="glass rounded-2xl p-5"><b class="text-white">執行日誌：</b>發生問題時可在這裡查看日誌，回報問題時一併提供。</li>
+        </div>
+        <div class="cmds glass">
+          <h3>斜線指令</h3>
+          <div class="cmd"><code>/play</code><span>貼 YouTube 網址、播放清單，或直接打關鍵字搜尋</span></div>
+          <div class="cmd"><code>/library</code><span>播放你電腦裡媒體庫的歌，打字時會提示歌名，也能一次加入整個歌手</span></div>
+          <div class="cmd"><code>/library_playlist</code><span>播放媒體庫的整個歌單或「收藏」</span></div>
+          <div class="cmd"><code>/volume</code><span>調整音量（1–100%），同一個語音頻道的人都能調</span></div>
+          <div class="cmd"><code>/play_list</code><span>列出正在播放與接下來的 10 首</span></div>
+          <div class="cmd"><code>/jump_over_music</code><span>跳過自己點的歌（管理員可跳過任何歌）</span></div>
+          <div class="cmd"><code>/del_all_my_song</code><span>刪除自己點的所有待播歌曲</span></div>
+          <div class="cmd"><code>/del</code> <span>管理員：刪除某人點的所有歌</span></div>
+          <div class="cmd"><code>/leave</code><span>管理員：離開語音頻道並清空佇列</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 安裝 -->
+<section id="install">
+  <div class="wrap">
+    <div class="head reveal">
+      <span class="eyebrow">Install</span>
+      <h2>三步裝好。</h2>
+      <p class="lead">需要 Windows 10 以上（64 位元）。安裝程式會自動下載主程式與需要的工具（FFmpeg 等）。</p>
+    </div>
+    <div class="install">
+      <div class="card glass reveal"><span class="num">STEP 01</span><h3>下載安裝程式</h3><p>按下方的「免費下載」取得最新版的 DownloadSetup.exe。</p></div>
+      <div class="card glass reveal"><span class="num">STEP 02</span><h3>執行安裝</h3><p>雙擊 DownloadSetup.exe。Windows 跳出警告時，請看下面的說明繼續。</p></div>
+      <div class="card glass reveal"><span class="num">STEP 03</span><h3>開始使用</h3><p>從桌面捷徑開啟 Downloader。之後有新版本，程式會提示你一鍵更新。</p></div>
+    </div>
+    <div class="smartscreen glass reveal">
+      <div>
+        <span class="eyebrow">Good to know</span>
+        <h3 style="font-size:22px;font-weight:800;margin-top:10px">看到「Windows 已保護您的電腦」？</h3>
+        <ul>
+          <li>程式碼簽章憑證要付費，為了讓大家免費使用沒有申請，所以 Windows 會顯示「不明的發行者」。</li>
+          <li>點「<b>其他資訊</b>」→「<b>仍要執行</b>」即可。</li>
+          <li>原始碼完全公開在 GitHub，有疑慮可以自己檢視並打包。</li>
+        </ul>
+      </div>
+      <div class="shots">
+        <figure><img src="./assets/Pop-up_warning_image_1_1.png" alt="SmartScreen 警告：點其他資訊" loading="lazy" width="667" height="624"><figcaption>① 點「其他資訊」</figcaption></figure>
+        <figure><img src="./assets/Pop-up_warning_image_1_2.png" alt="SmartScreen 警告：點仍要執行" loading="lazy" width="663" height="620"><figcaption>② 點「仍要執行」</figcaption></figure>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 教學 -->
+<section id="guides">
+  <div class="wrap">
+    <div class="head reveal">
+      <span class="eyebrow">Guides</span>
+      <h2>教學</h2>
+    </div>
+    <div class="guides">
+      <details class="guide glass reveal">
+        <summary>
+          <div class="ic"><svg class="i"><use href="#i-link"/></svg></div>
+          <div><h3>取得網址</h3><p>四種網址都能直接貼上</p></div>
+          <svg class="i chev"><use href="#i-chev"/></svg>
+        </summary>
+        <div class="guide-body">
+          <p style="color:var(--muted);margin:0 0 16px">從瀏覽器網址列，或 YouTube 的「分享 → 複製連結」取得網址。</p>
+          <div class="urls">
+            <div class="url"><b>單一影片</b><code>youtube.com/watch?v=影片ID</code><p>網址後面有 &amp;list=…（從播放清單點進去的影片）時，只會下載這一部。</p></div>
+            <div class="url"><b>播放清單</b><code>youtube.com/playlist?list=清單ID</code><p>在播放清單頁面複製網址。「私人」清單請先改成公開或不公開。</p></div>
+            <div class="url"><b>Shorts</b><code>youtube.com/shorts/影片ID</code><p>在 Shorts 頁面按「分享 → 複製連結」，或直接複製網址列。</p></div>
+            <div class="url"><b>整個頻道</b><code>youtube.com/@頻道名稱</code><p>@名稱、/channel/… 都可以。下載前會先確認，避免不小心下載上百部影片。</p></div>
+          </div>
+          <p class="note">小提醒：推薦搭配 <a class="link" href="https://apps.microsoft.com/detail/xp8bsbgqw2dks0?hl=zh-TW&gl=HK" target="_blank" rel="noopener">PotPlayer（64 位元）</a>。播不出來時，也可以用「其他工具 → 轉成相容格式」轉檔。</p>
+        </div>
+      </details>
+
+      <details class="guide glass reveal">
+        <summary>
+          <div class="ic"><svg class="i"><use href="#i-cookie"/></svg></div>
+          <div><h3>下載年齡限制影片（cookie）</h3><p>一般影片不需要；年齡限制或你有權觀看的會員影片才需要</p></div>
+          <svg class="i chev"><use href="#i-chev"/></svg>
+        </summary>
+        <div class="guide-body">
+          <div class="warn"><svg class="i"><use href="#i-alert"/></svg><div>使用 cookie 有可能被 YouTube 限制帳號，<b>建議使用小帳</b>；不想用請跳過。cookie.txt 等同你的登入狀態，請勿分享給任何人；程式只在本機使用，不會上傳。</div></div>
+          <div class="cookie-steps">
+            <div class="cookie-step"><span class="num">STEP 01</span><b>安裝 Cookie-Editor</b><p>到 <a class="link" href="https://chromewebstore.google.com/detail/cookie-editor/hlkenndednhfkekhgcdicdfddnkalmdm?hl=zh-TW" target="_blank" rel="noopener">Chrome 線上應用程式商店</a> 按「加到 Chrome」（Edge 也能裝）。</p><img src="./assets/cookies_1.png" alt="Cookie-Editor 擴充功能頁" loading="lazy" width="637" height="127"></div>
+            <div class="cookie-step"><span class="num">STEP 02</span><b>在 YouTube 開啟插件</b><p>登入 youtube.com 後，點右上角的擴充功能圖示，選 Cookie-Editor。</p><img src="./assets/cookies_2.png" alt="從擴充功能選單開啟 Cookie-Editor" loading="lazy" width="406" height="370"></div>
+            <div class="cookie-step"><span class="num">STEP 03</span><b>允許讀取這個網站</b><p>第一次使用會詢問權限，選「這個網站」即可。</p><img src="./assets/cookies_3.png" alt="允許 Cookie-Editor 讀取這個網站" loading="lazy" width="1280" height="484"></div>
+            <div class="cookie-step"><span class="num">STEP 04</span><b>匯出成 Netscape 格式</b><p>點右下角「Export」→「Netscape」，cookie 會複製到剪貼簿。</p><img src="./assets/cookies_4.png" alt="以 Netscape 格式匯出 cookie" loading="lazy" width="639" height="660"></div>
+            <div class="cookie-step"><span class="num">STEP 05</span><b>貼到 cookie.txt</b><p>在程式按「設定 → 開啟安裝資料夾」（預設 <code>C:\Downloader</code>），打開 cookie.txt，把內容全部換成剛才複製的文字並存檔。</p><img src="./assets/cookies_5.png" alt="安裝資料夾裡的 cookie.txt" loading="lazy" width="1007" height="152"></div>
+            <div class="cookie-step"><span class="num">DONE</span><b>回到程式確認</b><p>設定頁的 YouTube cookie 顯示「✓ 已設定」就完成了。</p>
+              <ul class="tips">
+                <li>cookie 時效很短，下載失敗時請重新匯出一次。</li>
+                <li>只下載一般影片時可以把 cookie.txt 清空。</li>
+                <li>檔案第一行應該是 <code># Netscape HTTP Cookie File</code>。</li>
               </ul>
             </div>
           </div>
         </div>
-      </div>
+      </details>
+    </div>
+  </div>
+</section>
 
-      <!-- Get URL guide -->
-      <div id="get-url" class="mt-24 scroll-mt-28 fade-section">
-        <h3 class="font-display text-2xl sm:text-3xl font-semibold text-white">取得網址</h3>
-        <p class="mt-3 text-white/50">在瀏覽器網址列或 YouTube 的「分享 → 複製連結」取得網址。下面四種都能直接貼上：</p>
-        <div class="mt-8 grid sm:grid-cols-2 gap-5">
-          <div class="glass rounded-2xl p-6">
-            <div class="flex items-center gap-2 text-white font-semibold"><i data-lucide="play" class="w-4 h-4 text-signal-soft"></i>單一影片</div>
-            <code class="mt-3 block font-mono text-xs text-white/70 bg-white/[0.04] rounded-lg px-3 py-2 break-all">https://www.youtube.com/watch?v=影片ID</code>
-            <p class="mt-3 text-xs text-white/45 leading-relaxed">如果網址後面有 <code class="font-mono">&amp;list=…</code>（從播放清單點進去的影片），程式只會下載這一部。</p>
-          </div>
-          <div class="glass rounded-2xl p-6">
-            <div class="flex items-center gap-2 text-white font-semibold"><i data-lucide="list-video" class="w-4 h-4 text-pulse-soft"></i>播放清單</div>
-            <code class="mt-3 block font-mono text-xs text-white/70 bg-white/[0.04] rounded-lg px-3 py-2 break-all">https://www.youtube.com/playlist?list=清單ID</code>
-            <p class="mt-3 text-xs text-white/45 leading-relaxed">在播放清單頁面複製網址。自己的「私人」清單請先改成「公開」或「不公開」才能下載。</p>
-          </div>
-          <div class="glass rounded-2xl p-6">
-            <div class="flex items-center gap-2 text-white font-semibold"><i data-lucide="smartphone" class="w-4 h-4 text-cyan"></i>Shorts</div>
-            <code class="mt-3 block font-mono text-xs text-white/70 bg-white/[0.04] rounded-lg px-3 py-2 break-all">https://www.youtube.com/shorts/影片ID</code>
-            <p class="mt-3 text-xs text-white/45 leading-relaxed">在 Shorts 頁面按「分享 → 複製連結」，或直接複製網址列。</p>
-          </div>
-          <div class="glass rounded-2xl p-6">
-            <div class="flex items-center gap-2 text-white font-semibold"><i data-lucide="tv" class="w-4 h-4 text-signal-soft"></i>整個頻道</div>
-            <code class="mt-3 block font-mono text-xs text-white/70 bg-white/[0.04] rounded-lg px-3 py-2 break-all">https://www.youtube.com/@頻道名稱</code>
-            <p class="mt-3 text-xs text-white/45 leading-relaxed">頻道網址有好幾種格式（@名稱、/channel/…），只要是頻道網址都可以。下載前程式會先確認，避免不小心下載上百部影片。</p>
-          </div>
-        </div>
+<!-- 下載 -->
+<section id="download">
+  <div class="wrap">
+    <div class="cta glass reveal">
+      <span class="eyebrow">Windows 10 / 11 · 64 位元</span>
+      <h2>現在就開始。</h2>
+      <p class="lead" style="margin-inline:auto">完全免費、沒有隱藏付費、沒有廣告。目前最新版本 <b data-version>—</b>。</p>
+      <div class="hero-cta">
+        <a class="btn btn-primary btn-lg" data-download href="https://github.com/SeanHsu324/Downloader/releases/latest"><svg class="i"><use href="#i-windows"/></svg>免費下載 <small data-size>DownloadSetup.exe</small></a>
+        <a class="btn btn-ghost btn-lg" data-repo href="https://github.com/SeanHsu324/Downloader" target="_blank" rel="noopener"><svg class="i"><use href="#i-github"/></svg>GitHub 原始碼 <small><svg class="i" style="width:12px;height:12px"><use href="#i-star"/></svg> <span id="navStars">—</span></small></a>
       </div>
+      <p class="sub">已經安裝過了？不用重新下載，程式會自動提示更新。</p>
+    </div>
+  </div>
+</section>
 
-      <!-- Recommended player note -->
-      <div class="mt-10 glass rounded-2xl p-6 flex flex-col sm:flex-row items-start sm:items-center gap-4 fade-section">
-        <div class="w-11 h-11 rounded-xl bg-white/[0.05] flex items-center justify-center shrink-0"><i data-lucide="monitor-play" class="w-5 h-5 text-white/60"></i></div>
-        <p class="text-sm text-white/55 leading-relaxed">
-          小提醒：推薦搭配 <a href="https://apps.microsoft.com/detail/xp8bsbgqw2dks0?hl=zh-TW&gl=HK" target="_blank" rel="noopener noreferrer" class="text-white font-medium underline hover:text-white/80 transition-colors">PotPlayer（64 位元）</a> 播放器使用。用其他播放器播不出來時，也可以用「其他工具 → 轉成相容格式」轉檔。
-        </p>
+<!-- 常見問題 -->
+<section id="faq">
+  <div class="wrap">
+    <div class="head center reveal">
+      <span class="eyebrow">Q &amp; A</span>
+      <h2>常見問題</h2>
+    </div>
+    <div class="faq">
+      <div style="display:grid;gap:12px">
+        <details class="glass reveal"><summary>下載的影片存在哪裡？<svg class="i chev"><use href="#i-chev"/></svg></summary><p>預設存在桌面的「youtube下載」資料夾，可以在下載頁或「設定 → 下載位置」變更。播放清單和頻道會各自建立一個子資料夾。</p></details>
+        <details class="glass reveal"><summary>影片無法播放 / 只有聲音沒有畫面？<svg class="i chev"><use href="#i-chev"/></svg></summary><p>最高畫質的 4K / 2K 影片通常是 VP9 或 AV1 格式，部分播放器、電視或剪輯軟體不支援。建議使用 PotPlayer（64 位元），或用「其他工具 → 轉成相容格式」轉成 H.264 MP4。</p></details>
+        <details class="glass reveal"><summary>年齡限制影片下載失敗？<svg class="i chev"><use href="#i-chev"/></svg></summary><p>需要先設定 cookie，請看上方的教學。設定過仍失敗時，cookie 可能已經過期，用 Cookie-Editor 重新匯出一次即可。</p></details>
+        <details class="glass reveal"><summary>一次下載很多部後開始失敗？<svg class="i chev"><use href="#i-chev"/></svg></summary><p>短時間內下載上百部影片，YouTube 可能會暫時限制，通常隔天就會恢復。可以把「設定 → 同時下載數量」調低。</p></details>
+        <details class="glass reveal"><summary>「直接播放」會把檔案存到電腦嗎？<svg class="i chev"><use href="#i-chev"/></svg></summary><p>不會存到下載資料夾。播放時聲音會暫存在系統暫存資料夾，讓重複播放不必一直連線；關閉程式時自動清除，超過 2 小時沒播放的也會清掉。想永久保存請用下載功能。</p></details>
+        <details class="glass reveal"><summary>靈動島找不到 / 不想要靈動島？<svg class="i chev"><use href="#i-chev"/></svg></summary><p>沒有工作時靈動島會藏起來，把滑鼠停在它所在那一邊的中央（預設是螢幕頂端）就會出現。不需要的話，到「靈動島 → 關閉視窗時縮到靈動島」關掉。AI 助手狀態只讀取紀錄檔的更新時間，不讀對話內容，也可以在同一頁關閉。</p></details>
+      </div>
+      <div style="display:grid;gap:12px">
+        <details class="glass reveal"><summary>DC 音樂機器人要一直開著電腦嗎？<svg class="i chev"><use href="#i-chev"/></svg></summary><p>是的，機器人在你的電腦上執行：Downloader 開著（包括縮到靈動島）時就在線上，關掉程式就下線。勾選「開啟程式時自動啟動」就不用每次手動按。</p></details>
+        <details class="glass reveal"><summary>為什麼 DC 機器人要另外下載擴充？<svg class="i chev"><use href="#i-chev"/></svg></summary><p>不是每個人都需要機器人，所以 discord.py 與語音元件（約 10 MB）不放在主程式裡，讓安裝和更新都小一點。在「DC 音樂機器人」頁按「下載擴充」就好；裝好之後每次開程式會和 FFmpeg 等工具一起自動更新，不需要時也可以移除。</p></details>
+        <details class="glass reveal"><summary>機器人的聲音太大或太小？<svg class="i chev"><use href="#i-chev"/></svg></summary><p>預設音量是 30%，可以在「DC 音樂機器人 → 預設音量」調整；伺服器裡也能用 <code>/volume</code> 臨時調整。</p></details>
+        <details class="glass reveal"><summary>執行時跳出「不明的發行者」？<svg class="i chev"><use href="#i-chev"/></svg></summary><p>程式碼簽章憑證需要付費，本軟體沒有申請，所以 Windows 會顯示警告。點「其他資訊」→「仍要執行」即可，詳見上方的安裝說明。</p></details>
+        <details class="glass reveal"><summary>怎麼更新到新版本？<svg class="i chev"><use href="#i-chev"/></svg></summary><p>程式啟動時會自動檢查更新，有新版本按「更新」即可，設定、cookie 與下載紀錄都會保留。從 v1.1 更新到 v1.2 時更新視窗會出現兩次，這是正常的。</p></details>
+        <details class="glass reveal"><summary>使用 cookie 有風險嗎？<svg class="i chev"><use href="#i-chev"/></svg></summary><p>有可能被 YouTube 限制帳號，建議使用小帳。不設定 cookie 也能下載一般影片，只有年齡限制或會員影片才需要。</p></details>
+        <details class="glass reveal"><summary>程式出問題要怎麼回報？<svg class="i chev"><use href="#i-chev"/></svg></summary><p>在「設定 → 執行日誌 → 查看日誌」複製內容，連同問題描述到 <a class="link" data-repo="/issues" href="https://github.com/SeanHsu324/Downloader/issues" target="_blank" rel="noopener">GitHub Issues</a> 回報。</p></details>
       </div>
     </div>
-  </section>
+  </div>
+</section>
 
-  <!-- ============ COOKIES ============ -->
-  <section id="cookies" class="px-5 sm:px-8 py-24 sm:py-32 border-t border-white/5">
-    <div class="max-w-7xl mx-auto">
-      <div class="max-w-2xl fade-section">
-        <p class="font-mono text-xs text-signal-soft tracking-widest uppercase mb-4">Cookies</p>
-        <h2 class="font-display text-3xl sm:text-[2.75rem] font-semibold tracking-tight text-white leading-tight">下載年齡限制影片</h2>
-        <p class="mt-4 text-white/50 text-lg">一般影片不需要任何設定。年齡限制影片（或你有權觀看的會員影片）需要讓程式使用你的 YouTube 登入狀態，也就是 cookie。</p>
+<!-- 關於 / 更新日誌 -->
+<section id="changelog">
+  <div class="wrap">
+    <div class="about">
+      <div class="card glass reveal">
+        <span class="eyebrow">About</span>
+        <h3 style="font-size:24px;margin-top:12px">一個人寫著玩、慢慢長大的專案</h3>
+        <p>Downloader 抱持著絕對不收費的理念。希望大家喜歡；有 BUG 是正常的，歡迎到 <a class="link" data-repo="/issues" href="https://github.com/SeanHsu324/Downloader/issues" target="_blank" rel="noopener">GitHub Issues</a> 回報。</p>
+        <p>作者：<a class="link" href="https://github.com/SeanHsu324" target="_blank" rel="noopener">SeanHsu324</a>　·　Android 版開發中</p>
+        <div class="warn" style="margin:22px 0 0"><svg class="i"><use href="#i-shield"/></svg><div>使用時請遵守 <a class="link" href="https://www.youtube.com/intl/zh-TW/howyoutubeworks/policies/community-guidelines/" target="_blank" rel="noopener">YouTube 社群規範</a> 與服務條款，並尊重創作者的著作權。本專案僅供技術交流與個人學習用途，請勿下載未經授權的內容或用於商業用途；因不當使用造成的問題，開發者不承擔責任。</div></div>
       </div>
-
-      <div class="mt-8 glass rounded-2xl p-5 flex items-start gap-3 fade-section">
-        <i data-lucide="triangle-alert" class="w-5 h-5 text-signal-soft shrink-0 mt-0.5"></i>
-        <p class="text-sm text-white/60 leading-relaxed">使用 cookie 下載有可能被 YouTube 限制帳號，<b class="text-white">建議使用小帳</b>；不想使用請跳過這一段。cookie.txt 等同你的登入狀態，請勿分享給任何人；程式只在本機使用它，不會上傳。</p>
-      </div>
-
-      <ol class="mt-10 grid md:grid-cols-2 lg:grid-cols-3 gap-5">
-        <li class="glass rounded-2xl overflow-hidden fade-section flex flex-col">
-          <div class="bg-white p-4 flex items-center justify-center h-44"><img src="./assets/cookies_1.png" alt="Chrome 線上應用程式商店的 Cookie-Editor「加到 Chrome」按鈕" class="max-h-full w-auto" loading="lazy"></div>
-          <div class="p-6">
-            <span class="font-mono text-xs text-signal-soft">STEP 01</span>
-            <h3 class="font-display font-semibold text-white mt-1.5">安裝 Cookie-Editor</h3>
-            <p class="text-sm text-white/50 mt-2 leading-relaxed">到 Chrome 線上應用程式商店安裝 <a href="https://chromewebstore.google.com/detail/cookie-editor/hlkenndednhfkekhgcdicdfddnkalmdm?hl=zh-TW" target="_blank" rel="noopener noreferrer" class="text-white underline">Cookie-Editor</a>，按「加到 Chrome」（Edge 也能安裝）。</p>
-          </div>
-        </li>
-        <li class="glass rounded-2xl overflow-hidden fade-section flex flex-col">
-          <div class="bg-white p-4 flex items-center justify-center h-44"><img src="./assets/cookies_2.png" alt="Chrome 擴充功能選單中的 Cookie-Editor" class="max-h-full w-auto" loading="lazy"></div>
-          <div class="p-6">
-            <span class="font-mono text-xs text-pulse-soft">STEP 02</span>
-            <h3 class="font-display font-semibold text-white mt-1.5">在 YouTube 開啟插件</h3>
-            <p class="text-sm text-white/50 mt-2 leading-relaxed">登入 <a href="https://www.youtube.com" target="_blank" rel="noopener noreferrer" class="text-white underline">youtube.com</a> 後，點右上角的擴充功能圖示，選擇 Cookie-Editor。</p>
-          </div>
-        </li>
-        <li class="glass rounded-2xl overflow-hidden fade-section flex flex-col">
-          <div class="bg-white p-4 flex items-center justify-center h-44"><img src="./assets/cookies_3.png" alt="Cookie-Editor 請求權限：選「這個網站」" class="max-h-full w-auto" loading="lazy"></div>
-          <div class="p-6">
-            <span class="font-mono text-xs text-cyan">STEP 03</span>
-            <h3 class="font-display font-semibold text-white mt-1.5">允許讀取這個網站</h3>
-            <p class="text-sm text-white/50 mt-2 leading-relaxed">第一次使用會詢問權限，選「這個網站」即可。</p>
-          </div>
-        </li>
-        <li class="glass rounded-2xl overflow-hidden fade-section flex flex-col">
-          <div class="bg-white p-4 flex items-center justify-center h-44"><img src="./assets/cookies_4.png" alt="Cookie-Editor：Export → Netscape" class="max-h-full w-auto" loading="lazy"></div>
-          <div class="p-6">
-            <span class="font-mono text-xs text-signal-soft">STEP 04</span>
-            <h3 class="font-display font-semibold text-white mt-1.5">匯出成 Netscape 格式</h3>
-            <p class="text-sm text-white/50 mt-2 leading-relaxed">點右下角「Export」→「<b class="text-white/85">Netscape</b>」，cookie 會直接複製到剪貼簿。</p>
-          </div>
-        </li>
-        <li class="glass rounded-2xl overflow-hidden fade-section flex flex-col">
-          <div class="bg-white p-4 flex items-center justify-center h-44"><img src="./assets/cookies_5.png" alt="安裝資料夾 C:\Downloader 中的 cookie 文字檔" class="max-h-full w-auto" loading="lazy"></div>
-          <div class="p-6">
-            <span class="font-mono text-xs text-pulse-soft">STEP 05</span>
-            <h3 class="font-display font-semibold text-white mt-1.5">貼到 cookie.txt</h3>
-            <p class="text-sm text-white/50 mt-2 leading-relaxed">在程式中按「設定 → 開啟安裝資料夾」（預設 <code class="font-mono text-white/75">C:\Downloader</code>），打開 <code class="font-mono text-white/75">cookie.txt</code>，把內容全部換成剛才複製的文字並存檔。</p>
-          </div>
-        </li>
-        <li class="glass rounded-2xl p-6 fade-section flex flex-col justify-center">
-          <span class="font-mono text-xs text-cyan">DONE</span>
-          <h3 class="font-display font-semibold text-white mt-1.5">回到程式確認</h3>
-          <p class="text-sm text-white/50 mt-2 leading-relaxed">設定頁的 YouTube cookie 顯示「✓ 已設定」就完成了。</p>
-          <ul class="mt-4 space-y-2 text-xs text-white/40 leading-relaxed list-disc pl-4">
-            <li>cookie 的時效很短，下載失敗時請重新匯出一次。</li>
-            <li>只下載一般影片時，可以把 cookie.txt 清空，避免一直需要更新。</li>
-            <li>檔案第一行應該是 <code class="font-mono"># Netscape HTTP Cookie File</code>。</li>
-          </ul>
-        </li>
-      </ol>
-
-      <p class="mt-6 text-xs text-white/35 fade-section">設定頁中的「OAuth2 裝置驗證」目前仍在開發中，暫時無法使用。</p>
-    </div>
-  </section>
-
-  <!-- ============ DOWNLOAD CTA ============ -->
-  <section id="download" class="px-5 sm:px-8 py-24 sm:py-32">
-    <div class="max-w-5xl mx-auto fade-section">
-      <div class="relative rounded-[2rem] overflow-hidden glass p-10 sm:p-16 text-center">
-        <div class="absolute -top-24 left-1/2 -translate-x-1/2 w-[30rem] h-[30rem] bg-signal/25 rounded-full blur-[140px] pointer-events-none"></div>
-
-        <div class="relative">
-          <div class="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.04] px-4 py-1.5 text-xs font-mono text-white/60 mb-6">
-            <i data-lucide="monitor" class="w-3.5 h-3.5"></i>
-            <span id="ctaOsLabel">Windows 10 / 11 · 64 位元</span>
-          </div>
-
-          <h2 class="font-display text-3xl sm:text-5xl font-semibold tracking-tight text-white">現在就開始下載</h2>
-          <p class="mt-4 text-white/55 text-lg max-w-xl mx-auto">
-            完全免費、沒有隱藏付費、沒有惱人廣告。目前最新版本
-            <span id="ctaVersion" class="font-mono text-white">v1.2.1</span>。
-          </p>
-
-          <div class="mt-10 flex flex-col sm:flex-row items-center justify-center gap-4">
-            <a id="mainDownloadBtn" href="https://github.com/SeanHsu324/Downloader/releases/latest" rel="noopener"
-               class="shimmer-btn inline-flex items-center justify-center gap-2 rounded-full text-void font-semibold px-8 py-4 text-base shadow-glow-signal hover:scale-[1.03] active:scale-[0.98] transition-transform w-full sm:w-auto">
-              <i data-lucide="download" class="w-5 h-5"></i>
-              下載 Windows 版本
-            </a>
-            <a id="ghRepoBtn" href="https://github.com/SeanHsu324/Downloader" target="_blank" rel="noopener"
-               class="inline-flex items-center justify-center gap-2 rounded-full border border-white/15 text-white/80 font-medium px-8 py-4 hover:bg-white/5 hover:border-white/30 transition-all w-full sm:w-auto">
-              <i data-lucide="github" class="w-5 h-5"></i>
-              前往 GitHub 原始碼
-            </a>
-          </div>
-          <p class="mt-6 text-xs text-white/35">已經安裝過了？不用重新下載，程式會自動提示更新。</p>
-        </div>
+      <div class="card glass reveal">
+        <div class="card-head"><div><span class="eyebrow">Changelog</span><h3 style="font-size:24px;margin-top:12px">更新日誌</h3></div><a class="link" data-repo="/releases" href="https://github.com/SeanHsu324/Downloader/releases" target="_blank" rel="noopener">完整紀錄 <svg class="i"><use href="#i-arrow"/></svg></a></div>
+        <div class="timeline" id="timeline"><div class="rel"><time>載入中…</time><h3>正在向 GitHub 取得最新版本</h3></div></div>
       </div>
     </div>
-  </section>
-
-  <!-- ============ FAQ ============ -->
-  <section id="faq" class="px-5 sm:px-8 py-24 sm:py-32 border-t border-white/5">
-    <div class="max-w-4xl mx-auto">
-      <div class="fade-section">
-        <p class="font-mono text-xs text-signal-soft tracking-widest uppercase mb-4 text-center">Q & A</p>
-        <h2 class="font-display text-3xl sm:text-[2.75rem] font-semibold tracking-tight text-white text-center leading-tight">常見問題</h2>
-      </div>
-
-      <div class="mt-14 space-y-3" id="faqList">
-        <div class="faq-item glass rounded-2xl overflow-hidden fade-section">
-          <button class="faq-trigger w-full flex items-center justify-between gap-4 px-6 py-5 text-left" aria-expanded="false">
-            <span class="font-medium text-white">「直接播放」會把檔案下載到電腦嗎？</span>
-            <i data-lucide="chevron-down" class="faq-icon w-5 h-5 text-white/40 shrink-0 transition-transform duration-300"></i>
-          </button>
-          <div class="accordion-content px-6">
-            <p class="text-sm text-white/50 leading-relaxed pb-5">不會存到下載資料夾。播放時聲音會暫存在系統的暫存資料夾，讓重複播放、循環播放不必一直連線（避免存取太頻繁被暫時限制）；關閉程式時自動清除，開著程式時超過 2 小時沒播放的也會清掉。想永久保存請用下載功能。</p>
-          </div>
-        </div>
-        <div class="faq-item glass rounded-2xl overflow-hidden fade-section">
-          <button class="faq-trigger w-full flex items-center justify-between gap-4 px-6 py-5 text-left" aria-expanded="false">
-            <span class="font-medium text-white">靈動島找不到 / 不想要靈動島？</span>
-            <i data-lucide="chevron-down" class="faq-icon w-5 h-5 text-white/40 shrink-0 transition-transform duration-300"></i>
-          </button>
-          <div class="accordion-content px-6">
-            <p class="text-sm text-white/50 leading-relaxed pb-5">沒有工作時靈動島會藏起來，把滑鼠停在螢幕頂端中央（或你放它的那一邊）就會出現。不需要的話，到「靈動島 → 關閉視窗時縮到靈動島」關掉，關閉視窗就會直接結束程式。AI 助手狀態只讀取紀錄檔的更新時間，不讀對話內容，也可以在同一頁關閉。</p>
-          </div>
-        </div>
-        <div class="faq-item glass rounded-2xl overflow-hidden fade-section">
-          <button class="faq-trigger w-full flex items-center justify-between gap-4 px-6 py-5 text-left" aria-expanded="false">
-            <span class="font-medium text-white">下載的影片存在哪裡？</span>
-            <i data-lucide="chevron-down" class="faq-icon w-5 h-5 text-white/40 shrink-0 transition-transform duration-300"></i>
-          </button>
-          <div class="accordion-content px-6">
-            <p class="text-sm text-white/50 leading-relaxed pb-5">預設存在桌面的「youtube下載」資料夾，可以在下載頁或「設定 → 下載位置」變更。播放清單和頻道會各自建立一個子資料夾。</p>
-          </div>
-        </div>
-        <div class="faq-item glass rounded-2xl overflow-hidden fade-section">
-          <button class="faq-trigger w-full flex items-center justify-between gap-4 px-6 py-5 text-left" aria-expanded="false">
-            <span class="font-medium text-white">下載的影片無法播放 / 只有聲音沒有畫面？</span>
-            <i data-lucide="chevron-down" class="faq-icon w-5 h-5 text-white/40 shrink-0 transition-transform duration-300"></i>
-          </button>
-          <div class="accordion-content px-6">
-            <p class="text-sm text-white/50 leading-relaxed pb-5">最高畫質的 4K / 2K 影片通常是 VP9 或 AV1 格式，部分播放器、電視或剪輯軟體不支援。建議使用 <a href="https://apps.microsoft.com/detail/xp8bsbgqw2dks0?hl=zh-TW&gl=HK" target="_blank" rel="noopener noreferrer" class="text-white underline">PotPlayer（64 位元）</a>，或用「其他工具 → 轉成相容格式」轉成 H.264 MP4。</p>
-          </div>
-        </div>
-        <div class="faq-item glass rounded-2xl overflow-hidden fade-section">
-          <button class="faq-trigger w-full flex items-center justify-between gap-4 px-6 py-5 text-left" aria-expanded="false">
-            <span class="font-medium text-white">年齡限制影片下載失敗？</span>
-            <i data-lucide="chevron-down" class="faq-icon w-5 h-5 text-white/40 shrink-0 transition-transform duration-300"></i>
-          </button>
-          <div class="accordion-content px-6">
-            <p class="text-sm text-white/50 leading-relaxed pb-5">需要先設定 cookie，請看上方的「<a href="#cookies" class="text-white underline">下載年齡限制影片</a>」。已經設定過仍失敗時，cookie 可能已經過期，用 Cookie-Editor 重新匯出一次即可。</p>
-          </div>
-        </div>
-        <div class="faq-item glass rounded-2xl overflow-hidden fade-section">
-          <button class="faq-trigger w-full flex items-center justify-between gap-4 px-6 py-5 text-left" aria-expanded="false">
-            <span class="font-medium text-white">一次下載很多部影片後開始失敗？</span>
-            <i data-lucide="chevron-down" class="faq-icon w-5 h-5 text-white/40 shrink-0 transition-transform duration-300"></i>
-          </button>
-          <div class="accordion-content px-6">
-            <p class="text-sm text-white/50 leading-relaxed pb-5">短時間內下載上百部影片，YouTube 可能會暫時限制，屬於平台行為，通常隔天就會恢復。可以把「設定 → 同時下載數量」調低。</p>
-          </div>
-        </div>
-        <div class="faq-item glass rounded-2xl overflow-hidden fade-section">
-          <button class="faq-trigger w-full flex items-center justify-between gap-4 px-6 py-5 text-left" aria-expanded="false">
-            <span class="font-medium text-white">執行時跳出「不明的發行者」警告怎麼辦？</span>
-            <i data-lucide="chevron-down" class="faq-icon w-5 h-5 text-white/40 shrink-0 transition-transform duration-300"></i>
-          </button>
-          <div class="accordion-content px-6">
-            <p class="text-sm text-white/50 leading-relaxed pb-5">因為程式碼簽章憑證需要付費，本軟體沒有申請，所以 Windows 會顯示警告。點「其他資訊」→「仍要執行」即可，詳見上方的<a href="#install" class="text-white underline">安裝說明</a>。若仍有疑慮，可到 GitHub 檢視原始碼並自行打包。</p>
-          </div>
-        </div>
-        <div class="faq-item glass rounded-2xl overflow-hidden fade-section">
-          <button class="faq-trigger w-full flex items-center justify-between gap-4 px-6 py-5 text-left" aria-expanded="false">
-            <span class="font-medium text-white">怎麼更新到新版本？</span>
-            <i data-lucide="chevron-down" class="faq-icon w-5 h-5 text-white/40 shrink-0 transition-transform duration-300"></i>
-          </button>
-          <div class="accordion-content px-6">
-            <p class="text-sm text-white/50 leading-relaxed pb-5">程式啟動時會自動檢查更新，有新版本會提示你，按「更新」即可，設定、cookie 與下載紀錄都會保留。從 v1.1 更新到 v1.2 時，更新視窗會出現兩次，這是正常的。</p>
-          </div>
-        </div>
-        <div class="faq-item glass rounded-2xl overflow-hidden fade-section">
-          <button class="faq-trigger w-full flex items-center justify-between gap-4 px-6 py-5 text-left" aria-expanded="false">
-            <span class="font-medium text-white">使用 cookie 會有風險嗎？</span>
-            <i data-lucide="chevron-down" class="faq-icon w-5 h-5 text-white/40 shrink-0 transition-transform duration-300"></i>
-          </button>
-          <div class="accordion-content px-6">
-            <p class="text-sm text-white/50 leading-relaxed pb-5">使用 cookie 有可能被 YouTube 限制帳號，建議使用小帳。不設定 cookie 也能下載一般影片；只有年齡限制或會員影片才需要。</p>
-          </div>
-        </div>
-        <div class="faq-item glass rounded-2xl overflow-hidden fade-section">
-          <button class="faq-trigger w-full flex items-center justify-between gap-4 px-6 py-5 text-left" aria-expanded="false">
-            <span class="font-medium text-white">程式出問題要怎麼回報？</span>
-            <i data-lucide="chevron-down" class="faq-icon w-5 h-5 text-white/40 shrink-0 transition-transform duration-300"></i>
-          </button>
-          <div class="accordion-content px-6">
-            <p class="text-sm text-white/50 leading-relaxed pb-5">在「設定 → 執行日誌 → 查看日誌」複製日誌內容，連同問題描述一起到 <a href="https://github.com/SeanHsu324/Downloader/issues" target="_blank" rel="noopener" class="text-white underline">GitHub Issues</a> 回報。</p>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- ============ ABOUT ============ -->
-  <section id="about" class="px-5 sm:px-8 py-24 sm:py-32 border-t border-white/5">
-    <div class="max-w-4xl mx-auto grid md:grid-cols-5 gap-10 items-start fade-section">
-      <div class="md:col-span-2">
-        <p class="font-mono text-xs text-cyan tracking-widest uppercase mb-4">About</p>
-        <h2 class="font-display text-3xl sm:text-[2.5rem] font-semibold tracking-tight text-white leading-tight">關於</h2>
-      </div>
-      <div class="md:col-span-3 space-y-4 text-white/55 leading-relaxed">
-        <p>Downloader 是一個人寫著玩、慢慢長大的專案，抱持著絕對不收費的理念。希望大家喜歡；有 BUG 是正常的，歡迎到 <a href="https://github.com/SeanHsu324/Downloader/issues" target="_blank" rel="noopener" class="text-white underline">GitHub Issues</a> 回報。</p>
-        <p class="flex items-center gap-2 text-sm"><i data-lucide="smartphone" class="w-4 h-4 text-pulse-soft"></i>Android 版開發中。</p>
-        <p class="text-sm">使用時請遵守 <a href="https://www.youtube.com/intl/zh-TW/howyoutubeworks/policies/community-guidelines/" target="_blank" rel="noopener noreferrer" class="text-white underline">YouTube 社群規範</a> 與服務條款，並尊重創作者的著作權。本專案僅供技術交流與個人學習用途，請勿下載未經授權的內容或用於商業用途；因不當使用造成的問題，開發者不承擔責任。</p>
-      </div>
-    </div>
-  </section>
-
-  <!-- ============ CHANGELOG ============ -->
-  <section id="changelog" class="px-5 sm:px-8 py-24 sm:py-32 border-t border-white/5">
-    <div class="max-w-4xl mx-auto">
-      <div class="fade-section flex items-end justify-between flex-wrap gap-4">
-        <div>
-          <p class="font-mono text-xs text-pulse-soft tracking-widest uppercase mb-4">Changelog</p>
-          <h2 class="font-display text-3xl sm:text-[2.75rem] font-semibold tracking-tight text-white leading-tight">更新日誌</h2>
-        </div>
-        <a id="changelogGhLink" href="#" target="_blank" rel="noopener" class="inline-flex items-center gap-1.5 text-sm text-white/50 hover:text-white transition-colors">
-          查看完整 Release 紀錄 <i data-lucide="arrow-up-right" class="w-4 h-4"></i>
-        </a>
-      </div>
-
-      <div id="releaseTimeline" class="mt-12 space-y-0">
-        <!-- populated by JS; fallback shown initially -->
-        <div class="relative pl-8 pb-10 border-l border-white/10 fade-section">
-          <span class="absolute -left-[7px] top-0 w-3.5 h-3.5 rounded-full bg-signal shadow-glow-signal"></span>
-          <p class="font-mono text-xs text-white/40" id="fallbackDate">載入中...</p>
-          <h3 class="font-display font-semibold text-white mt-1">v1.2.1</h3>
-          <p class="text-sm text-white/50 mt-2 leading-relaxed">正在向 GitHub 取得最新的 Release 資訊，請稍候。</p>
-        </div>
-      </div>
-    </div>
-  </section>
+  </div>
+</section>
 
 </main>
 
-<!-- ============ FOOTER ============ -->
-<footer class="px-5 sm:px-8 pt-16 pb-10 border-t border-white/5">
-  <div class="max-w-7xl mx-auto">
-    <div class="flex flex-col lg:flex-row lg:items-start justify-between gap-12">
-
-      <div class="max-w-sm">
-        <a href="#top" class="flex items-center gap-3">
-          <img src="./assets/icon.jpg" alt="Downloader 下載器 Logo" class="w-9 h-9 rounded-xl object-cover ring-1 ring-white/15">
-          <span class="font-display font-semibold text-white">Downloader<span class="text-signal">.</span><span class="text-white/50 font-normal">下載器</span></span>
-        </a>
-        <p class="mt-4 text-sm text-white/40 leading-relaxed">
-          免費、開源的 YouTube 影片下載工具。請遵守 YouTube 社群規範，並尊重創作者的智慧財產權。
-        </p>
+<footer>
+  <div class="wrap">
+    <div class="foot">
+      <div>
+        <a href="#top" class="brand"><img src="./assets/icon.png" alt="">Downloader <span>下載器</span></a>
+        <p>免費、開源的 YouTube 下載器、音樂播放器與 Discord 音樂機器人。</p>
       </div>
-
-      <div class="grid grid-cols-2 sm:grid-cols-3 gap-10 text-sm">
-        <div>
-          <p class="text-white/70 font-medium mb-4">導覽</p>
-          <ul class="space-y-3 text-white/40">
-            <li><a href="#features" class="hover:text-white transition-colors">特色功能</a></li>
-            <li><a href="#install" class="hover:text-white transition-colors">安裝</a></li>
-            <li><a href="#showcase" class="hover:text-white transition-colors">操作教學</a></li>
-            <li><a href="#get-url" class="hover:text-white transition-colors">取得網址</a></li>
-            <li><a href="#cookies" class="hover:text-white transition-colors">年齡限制影片</a></li>
-            <li><a href="#faq" class="hover:text-white transition-colors">常見問題</a></li>
-            <li><a href="#about" class="hover:text-white transition-colors">關於</a></li>
-          </ul>
-        </div>
-        <div>
-          <p class="text-white/70 font-medium mb-4">資源</p>
-          <ul class="space-y-3 text-white/40">
-            <li><a id="footerGhLink" href="#" target="_blank" rel="noopener" class="hover:text-white transition-colors">GitHub 儲存庫</a></li>
-            <li><a id="footerReleasesLink" href="#" target="_blank" rel="noopener" class="hover:text-white transition-colors">下載頁面</a></li>
-            <li><a href="#changelog" class="hover:text-white transition-colors">更新日誌</a></li>
-            <li><a href="https://www.youtube.com/intl/zh-TW/howyoutubeworks/policies/community-guidelines/" target="_blank" rel="noopener noreferrer" class="hover:text-white transition-colors">YouTube 社群規範</a></li>
-          </ul>
-        </div>
-        <div>
-          <p class="text-white/70 font-medium mb-4">授權</p>
-          <ul class="space-y-3 text-white/40">
-            <li class="flex items-center gap-1.5"><i data-lucide="scale" class="w-3.5 h-3.5"></i>MIT License</li>
-            <li class="flex items-center gap-1.5"><i data-lucide="heart" class="w-3.5 h-3.5"></i>永久免費</li>
-          </ul>
-        </div>
-      </div>
+      <div><h4>導覽</h4><ul><li><a href="#features">功能</a></li><li><a href="#tour">介面導覽</a></li><li><a href="#island">靈動島</a></li><li><a href="#bot">DC 機器人</a></li></ul></div>
+      <div><h4>協助</h4><ul><li><a href="#install">安裝</a></li><li><a href="#guides">教學</a></li><li><a href="#faq">常見問題</a></li><li><a href="#changelog">更新日誌</a></li></ul></div>
+      <div><h4>資源</h4><ul><li><a data-repo href="https://github.com/SeanHsu324/Downloader" target="_blank" rel="noopener">GitHub 儲存庫</a></li><li><a data-repo="/releases" href="https://github.com/SeanHsu324/Downloader/releases" target="_blank" rel="noopener">Releases</a></li><li><a data-repo="/issues" href="https://github.com/SeanHsu324/Downloader/issues" target="_blank" rel="noopener">回報問題</a></li><li><a href="https://github.com/SeanHsu324" target="_blank" rel="noopener">作者 SeanHsu324</a></li></ul></div>
     </div>
-
-    <div class="mt-14 pt-8 border-t border-white/5 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-white/30">
-      <p>&copy; 2024–<span id="year"></span> Downloader 下載器. Released under the MIT License.</p>
-      <p class="flex items-center gap-1.5">本軟體與 YouTube / Google 無任何官方關聯，僅供個人學習與備份用途使用。</p>
+    <div class="legal">
+      <span>&copy; 2024–<span id="year">2026</span> Downloader 下載器 · MIT License · 永久免費</span>
+      <span>本軟體與 YouTube / Google / Discord 無任何官方關聯。</span>
     </div>
   </div>
 </footer>
 
-<script>
-  // ======================================================
-  // 請替換為您的 GitHub 帳號與儲存庫名稱
-  // ======================================================
-  const USERNAME = 'SeanHsu324';
-  const REPO = 'Downloader';
-  // ======================================================
-
-  // 安全呼叫 lucide.createIcons，避免 CDN 一時無法載入時讓整段 script 中斷
-  function safeCreateIcons() {
-    if (typeof lucide !== 'undefined' && lucide.createIcons) {
-      lucide.createIcons();
-    }
-  }
-  safeCreateIcons();
-  document.getElementById('year').textContent = new Date().getFullYear();
-
-  const repoUrl = `https://github.com/${USERNAME}/${REPO}`;
-  const apiRepoUrl = `https://api.github.com/repos/${USERNAME}/${REPO}`;
-  const apiReleasesUrl = `https://api.github.com/repos/${USERNAME}/${REPO}/releases`;
-
-  ['ghStatsLink', 'ghRepoBtn', 'footerGhLink', 'changelogGhLink'].forEach(id => {
-    const el = document.getElementById(id);
-    if (el) el.href = repoUrl;
-  });
-  const footerReleases = document.getElementById('footerReleasesLink');
-  if (footerReleases) footerReleases.href = `${repoUrl}/releases`;
-
-  // ---------- Count-up animation ----------
-  function countUp(el, target, opts = {}) {
-    const duration = opts.duration || 1400;
-    const start = 0;
-    const startTime = performance.now();
-    const suffix = opts.suffix || '';
-    function easeOutExpo(t) { return t === 1 ? 1 : 1 - Math.pow(2, -10 * t); }
-    function frame(now) {
-      const progress = Math.min((now - startTime) / duration, 1);
-      const eased = easeOutExpo(progress);
-      const value = Math.round(start + (target - start) * eased);
-      el.textContent = formatNumber(value) + suffix;
-      if (progress < 1) requestAnimationFrame(frame);
-    }
-    requestAnimationFrame(frame);
-  }
-
-  function formatNumber(n) {
-    if (n >= 1000000) return (n / 1000000).toFixed(1).replace(/\.0$/, '') + 'M';
-    if (n >= 1000) return (n / 1000).toFixed(1).replace(/\.0$/, '') + 'K';
-    return n.toString();
-  }
-
-  // ---------- Fetch GitHub repo + release data ----------
-  async function loadGithubData() {
-    try {
-      const repoRes = await fetch(apiRepoUrl);
-      if (!repoRes.ok) throw new Error('repo fetch failed');
-      const repoData = await repoRes.json();
-
-      const stars = repoData.stargazers_count ?? 0;
-      const forks = repoData.forks_count ?? 0;
-
-      document.getElementById('starCount').textContent = formatNumber(stars);
-      document.getElementById('forkCount').textContent = formatNumber(forks);
-      countUp(document.getElementById('statStars'), stars);
-      countUp(document.getElementById('statForks'), forks);
-
-      const releasesRes = await fetch(apiReleasesUrl + '?per_page=100');
-      if (!releasesRes.ok) throw new Error('releases fetch failed');
-      const releases = await releasesRes.json();
-
-      let totalDownloads = 0;
-      releases.forEach(rel => {
-        (rel.assets || []).forEach(asset => {
-          totalDownloads += asset.download_count || 0;
-        });
-      });
-
-      document.getElementById('downloadCount').textContent = formatNumber(totalDownloads);
-      countUp(document.getElementById('statDownloads'), totalDownloads);
-
-      if (releases.length > 0) {
-        const latest = releases.find(r => !r.draft && !r.prerelease) || releases.find(r => !r.draft) || releases[0];
-        const version = latest.tag_name || latest.name || 'v1.2.1';
-
-        document.getElementById('heroVersionTag').textContent = `目前版本 ${version}`;
-        document.getElementById('statVersion').textContent = version;
-        document.getElementById('ctaVersion').textContent = version;
-
-        // v1.2 起 Release 有多個檔案（Updater.exe、app.zip…），只有 DownloadSetup.exe 是給新使用者的
-        const assets = latest.assets || [];
-        const winAsset = assets.find(a => /^DownloadS?etup.*\.exe$/i.test(a.name))
-          || assets.find(a => /setup.*\.exe$/i.test(a.name));
-        document.getElementById('mainDownloadBtn').href = winAsset ? winAsset.browser_download_url : latest.html_url;
-        if (winAsset) {
-          const mb = (winAsset.size / 1048576).toFixed(1);
-          document.getElementById('ctaOsLabel').textContent = `Windows 10 / 11 · ${winAsset.name} · ${mb} MB`;
-        }
-
-        renderTimeline(releases.slice(0, 4));
-      } else {
-        document.getElementById('mainDownloadBtn').href = `${repoUrl}/releases`;
-        renderTimelineFallback();
-      }
-
-    } catch (err) {
-      console.warn('GitHub API 讀取失敗，顯示預設狀態：', err);
-      document.getElementById('starCount').textContent = '—';
-      document.getElementById('forkCount').textContent = '—';
-      document.getElementById('downloadCount').textContent = '—';
-      document.getElementById('mainDownloadBtn').href = `${repoUrl}/releases`;
-      renderTimelineFallback();
-    }
-  }
-
-  function renderTimeline(releases) {
-    const wrap = document.getElementById('releaseTimeline');
-    wrap.innerHTML = '';
-    const dotColors = ['bg-signal shadow-glow-signal', 'bg-pulse shadow-glow-pulse', 'bg-cyan', 'bg-white/40'];
-
-    releases.forEach((rel, i) => {
-      const date = rel.published_at
-        ? new Date(rel.published_at).toLocaleDateString('zh-TW', { year: 'numeric', month: 'long', day: 'numeric' })
-        : '';
-      const bullets = releaseBullets(rel.body);
-      const isLast = i === releases.length - 1;
-
-      const item = document.createElement('div');
-      item.className = `relative pl-8 ${isLast ? '' : 'pb-10'} ${isLast ? '' : 'border-l'} border-white/10 fade-section in-view`;
-      item.innerHTML = `
-        <span class="absolute -left-[7px] top-0 w-3.5 h-3.5 rounded-full ${dotColors[i % dotColors.length]}"></span>
-        <p class="font-mono text-xs text-white/40">${date}</p>
-        <h3 class="font-display font-semibold text-white mt-1 flex items-center gap-2">
-          ${rel.tag_name || rel.name}
-          ${i === 0 ? '<span class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-signal/15 text-signal-soft border border-signal/20">最新</span>' : ''}
-        </h3>
-        ${bullets.length ? `<ul class="text-sm text-white/50 mt-2 leading-relaxed list-disc pl-5 space-y-1">${bullets.map(b => `<li>${b}</li>`).join('')}</ul>` : '<p class="text-sm text-white/50 mt-2">沒有提供詳細說明。</p>'}
-        <a href="${rel.html_url}" target="_blank" rel="noopener" class="inline-flex items-center gap-1 text-xs text-white/40 hover:text-white mt-3 transition-colors">
-          查看詳情 <i data-lucide="arrow-up-right" class="w-3 h-3"></i>
-        </a>
-      `;
-      wrap.appendChild(item);
-    });
-    safeCreateIcons();
-  }
-
-  function renderTimelineFallback() {
-    const wrap = document.getElementById('releaseTimeline');
-    wrap.innerHTML = `
-      <div class="relative pl-8 pb-4 border-l border-white/10 fade-section in-view">
-        <span class="absolute -left-[7px] top-0 w-3.5 h-3.5 rounded-full bg-signal shadow-glow-signal"></span>
-        <p class="font-mono text-xs text-white/40">尚無資料</p>
-        <h3 class="font-display font-semibold text-white mt-1">v1.2.1</h3>
-        <p class="text-sm text-white/50 mt-2 leading-relaxed">暫時無法連線到 GitHub，請到 <a class="underline" href="https://github.com/SeanHsu324/Downloader/releases" target="_blank" rel="noopener">Releases 頁面</a>查看完整更新日誌。</p>
-      </div>`;
-  }
-
-  // Release 說明是 Markdown：取前幾個條列項目，粗體轉成 <b>，其餘去掉標記
-  function releaseBullets(body, max = 5) {
-    const all = (body || '').split(/\r?\n/).map(l => l.trim()).filter(Boolean);
-    let lines = all.filter(l => /^[-*]\s+/.test(l)).map(l => l.replace(/^[-*]\s+/, ''));
-    // 舊版說明沒有條列：改取一般文字行（略過標題）
-    if (!lines.length) lines = all.filter(l => !/^#/.test(l)).map(l => l.replace(/^\d+[.、)]\s*/, ''));
-    return lines.slice(0, max).map(l => escapeHtml(l)
-      .replace(/\*\*(.+?)\*\*/g, '<b class="text-white/80">$1</b>')
-      .replace(/`([^`]+)`/g, '<code class="font-mono">$1</code>'));
-  }
-
-  function escapeHtml(str) {
-    const div = document.createElement('div');
-    div.textContent = str;
-    return div.innerHTML;
-  }
-
-  loadGithubData();
-
-  // ---------- Navbar shrink on scroll ----------
-  const navInner = document.getElementById('navInner');
-  window.addEventListener('scroll', () => {
-    if (window.scrollY > 24) {
-      navInner.classList.add('shadow-2xl');
-    } else {
-      navInner.classList.remove('shadow-2xl');
-    }
-  });
-
-  // ---------- Scroll reveal ----------
-  try {
-    const revealObserver = new IntersectionObserver((entries) => {
-      entries.forEach(entry => {
-        if (entry.isIntersecting) {
-          entry.target.classList.add('in-view');
-          revealObserver.unobserve(entry.target);
-        }
-      });
-    }, { threshold: 0.1, rootMargin: '0px 0px -5% 0px' });
-
-    document.querySelectorAll('.fade-section').forEach(el => revealObserver.observe(el));
-  } catch (err) {
-    console.warn('IntersectionObserver 不可用，直接顯示所有內容：', err);
-    document.querySelectorAll('.fade-section').forEach(el => el.classList.add('in-view'));
-  }
-
-  // 保險：若因任何原因（罕見瀏覽器相容性問題等）動畫未觸發，
-  // 一段時間後強制顯示所有區塊內容，避免頁面長期空白
-  setTimeout(() => {
-    document.querySelectorAll('.fade-section:not(.in-view)').forEach(el => el.classList.add('in-view'));
-  }, 2500);
-
-  // ---------- Card tilt on hover ----------
-  document.querySelectorAll('.card-tilt').forEach(card => {
-    card.addEventListener('mousemove', (e) => {
-      const rect = card.getBoundingClientRect();
-      const x = e.clientX - rect.left;
-      const y = e.clientY - rect.top;
-      const cx = rect.width / 2;
-      const cy = rect.height / 2;
-      const rotateX = ((y - cy) / cy) * -6;
-      const rotateY = ((x - cx) / cx) * 6;
-      card.style.transform = `perspective(800px) rotateX(${rotateX}deg) rotateY(${rotateY}deg) translateY(-4px) scale(1.01)`;
-      card.style.borderColor = 'rgba(255,255,255,0.18)';
-    });
-    card.addEventListener('mouseleave', () => {
-      card.style.transform = 'perspective(800px) rotateX(0) rotateY(0) translateY(0) scale(1)';
-      card.style.borderColor = 'rgba(255,255,255,0.08)';
-    });
-  });
-
-  // ---------- Screenshot tabs ----------
-  let shotMode = 'dark';
-  let shotTab = 'download';
-  const tabNames = { download: '下載頁', music: '音樂頁', cinema: '影院頁', island: '靈動島設定頁', tools: '其他工具頁', settings: '設定頁' };
-  function showTab(name) {
-    shotTab = name;
-    document.querySelectorAll('.tab-btn').forEach(b => {
-      const on = b.dataset.tab === name;
-      b.setAttribute('aria-selected', on);
-      b.classList.toggle('bg-white', on); b.classList.toggle('text-void', on);
-      b.classList.toggle('text-white/70', !on);
-    });
-    document.querySelectorAll('.tab-panel').forEach(p => p.classList.toggle('hidden', p.dataset.panel !== name));
-    const img = document.getElementById('tabShot');
-    img.src = `./assets/v1.2/${name}_${shotMode}.png`;
-    img.alt = `${tabNames[name]}截圖（${shotMode === 'dark' ? '深色' : '淺色'}模式）`;
-  }
-  document.querySelectorAll('.tab-btn').forEach(b => b.addEventListener('click', () => showTab(b.dataset.tab)));
-  document.getElementById('themeToggle').addEventListener('click', (e) => {
-    shotMode = shotMode === 'dark' ? 'light' : 'dark';
-    e.currentTarget.querySelector('span').textContent = shotMode === 'dark' ? '切換淺色截圖' : '切換深色截圖';
-    showTab(shotTab);
-  });
-  showTab('download');
-
-  // ---------- FAQ accordion ----------
-  document.querySelectorAll('.faq-trigger').forEach(btn => {
-    btn.addEventListener('click', () => {
-      const content = btn.nextElementSibling;
-      const icon = btn.querySelector('.faq-icon');
-      const isOpen = content.style.maxHeight && content.style.maxHeight !== '0px';
-
-      document.querySelectorAll('.accordion-content').forEach(c => { c.style.maxHeight = '0px'; });
-      document.querySelectorAll('.faq-icon').forEach(i => { i.style.transform = 'rotate(0deg)'; });
-      document.querySelectorAll('.faq-trigger').forEach(t => t.setAttribute('aria-expanded', 'false'));
-
-      if (!isOpen) {
-        content.style.maxHeight = content.scrollHeight + 'px';
-        icon.style.transform = 'rotate(180deg)';
-        btn.setAttribute('aria-expanded', 'true');
-      }
-    });
-  });
-</script>
-
+<script src="./assets/site.js"></script>
 </body>
 </html>
