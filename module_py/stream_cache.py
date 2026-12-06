@@ -137,6 +137,75 @@ def resolve(url):
     return result
 
 
+def audio_url(url):
+    """單一影片的音訊串流網址（給 FFmpeg 直接播放，例如 DC 音樂機器人）。"""
+    stdout = _run(_yt_dlp_base() + ["-f", "bestaudio/best", "-g", "--no-playlist", url], INFO_TIMEOUT)
+    lines = [line.strip() for line in stdout.splitlines() if line.strip().startswith("http")]
+    if not lines:
+        raise RuntimeError("無法取得聲音")
+    return lines[0]
+
+
+def open_audio(url):
+    """讓 yt-dlp 下載音訊並從 stdout 輸出（給 FFmpeg 從管線讀取，例如 DC 音樂機器人）。
+
+    不能只用 -g 取得網址再交給 FFmpeg：YouTube 有些串流要 yt-dlp 的標頭與驗證，FFmpeg 直接讀會 403。
+    回傳 (process, errors, cleanup)：errors 是 yt-dlp 最後幾行錯誤訊息，cleanup() 結束程序並刪除 cookie 副本。
+    """
+    import collections
+    command = _yt_dlp_base() + ["-f", "bestaudio/best", "--no-playlist", "--no-progress", "--no-part",
+                                "--ffmpeg-location", os.path.dirname(config.FFMPEG_PATH), "-o", "-", url]
+    cookie_copy = None
+    source = config.cookie_file()
+    if source:
+        handle, cookie_copy = tempfile.mkstemp(prefix="downloader_cookie_", suffix=".txt")
+        os.close(handle)
+        shutil.copyfile(source, cookie_copy)
+        command = command[:1] + ["--cookies", cookie_copy] + command[1:]
+    process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL,
+                               creationflags=_CREATE_NO_WINDOW, env=dict(os.environ, PYTHONIOENCODING="utf-8"))
+    with _RUNNING_LOCK:
+        _RUNNING.add(process)
+    errors = collections.deque(maxlen=5)
+
+    def read_errors():
+        for raw in process.stderr:
+            line = raw.decode("utf-8", "replace").strip()
+            if line.startswith("ERROR:"):
+                errors.append(line[6:].strip())
+    threading.Thread(target=read_errors, daemon=True).start()
+
+    def cleanup():
+        try:
+            if process.poll() is None:
+                process.kill()
+            process.wait(timeout=5)
+        except Exception:
+            pass
+        with _RUNNING_LOCK:
+            _RUNNING.discard(process)
+        if cookie_copy:
+            try:
+                os.remove(cookie_copy)
+            except OSError:
+                pass
+    return process, errors, cleanup
+
+
+def search(query, count=1):
+    """用關鍵字搜尋 YouTube：[{"url", "title", "artist", "duration"}]。"""
+    command = _yt_dlp_base() + ["-J", "--flat-playlist", f"ytsearch{count}:{query}"]
+    data = json.loads(_run(command, INFO_TIMEOUT))
+    result = []
+    for entry in data.get("entries") or []:
+        if not isinstance(entry, dict) or not entry.get("id"):
+            continue
+        result.append({"url": f"https://www.youtube.com/watch?v={entry['id']}", "title": entry.get("title") or "",
+                       "artist": entry.get("uploader") or entry.get("channel") or "",
+                       "duration": float(entry.get("duration") or 0.0)})
+    return result
+
+
 class StreamCache:
     """網址 → 本機緩存檔。fetch / prefetch 在背景執行緒下載，同一網址同時只會下載一次。"""
 

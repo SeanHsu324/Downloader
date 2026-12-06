@@ -13,18 +13,18 @@ import webbrowser
 from modules import music  # type: ignore
 from ui import dialogs
 from ui import theme as t
-from ui.widgets import Page, icon_button
+from ui.widgets import Page, ToolTip, icon_button, menu_button
 
 VIEW_ALL = ("all", None)
 VIEW_FAVORITES = ("favorites", None)
 VIEW_STREAMS = ("streams", None)
 ICON_GLOBE = "\uE774"
 FAV_ON, FAV_OFF = "♥", "♡"      # 清單用一般字型，不能用圖示字型
-LIST_COLORS = {  # (背景, 文字, 次要文字, 標題列背景)：與卡片同一層灰
-    "Dark": ("#272727", "#E8E8E8", "#9A9A9A", "#2F2F2F"),
-    "Light": ("#FFFFFF", "#1A1A1A", "#6A6A6A", "#F1F1F3"),
+LIST_COLORS = {  # (背景, 文字, 次要文字, 標題列背景, 選取列)：背景是透明色，透出毛玻璃
+    "Dark": (t.GLASS_KEY[1], t.NAV_TEXT[1], t.MUTED_TEXT[1], t.GLASS_KEY[1], "#2A3239"),
+    "Light": (t.GLASS_KEY[0], t.NAV_TEXT[0], t.MUTED_TEXT[0], t.GLASS_KEY[0], "#FFFFFF"),
 }
-LIST_FONT = (t.FONT_FAMILY, 11)
+LIST_FONT = (t.FONT_FAMILY, 12)
 CELL_PADDING = 14                # 欄位文字右側保留的空白（像素）
 
 
@@ -32,13 +32,13 @@ class PlaylistItem(ctk.CTkFrame):
     """左側的一個清單項目。"""
 
     def __init__(self, master, page, view, icon, label):
-        super().__init__(master, fg_color="transparent", corner_radius=8, height=36, cursor="hand2")
+        super().__init__(master, fg_color="transparent", corner_radius=t.PILL, height=36, cursor="hand2")
         self.page, self.view = page, view
         self.pack_propagate(False)
         self.icon_label = ctk.CTkLabel(self, text=icon, font=t.icon_font(14), width=24)
         self.icon_label.pack(side="left", padx=(10, 4))
         self.text_label = ctk.CTkLabel(self, text=label, font=t.FONT_BODY, anchor="w")
-        self.text_label.pack(side="left", fill="x", expand=True)
+        self.text_label.pack(side="left", fill="x", expand=True, padx=(0, 16))   # 不蓋住右側圓角
         for widget in (self, self.icon_label, self.text_label):
             widget.bind("<Button-1>", lambda _e: page.select_view(view))
             widget.bind("<Enter>", lambda _e: self._hover(True))
@@ -52,12 +52,11 @@ class PlaylistItem(ctk.CTkFrame):
         self.refresh()
 
     def refresh(self):
-        fg, text, _ = self.page.theme.colors
+        fg, _, _ = self.page.theme.colors
         active = self.page.view == self.view
-        self.configure(fg_color=fg if active else (t.NAV_HOVER if self.hovered else "transparent"))
-        color = text if active else t.NAV_TEXT
-        self.icon_label.configure(text_color=color)
-        self.text_label.configure(text_color=color)
+        self.configure(fg_color=t.NAV_ACTIVE if active else (t.NAV_HOVER if self.hovered else "transparent"))
+        self.icon_label.configure(text_color=fg if active else t.MUTED_TEXT)
+        self.text_label.configure(text_color=t.NAV_TEXT)
 
 
 class MusicPage(Page):
@@ -74,57 +73,55 @@ class MusicPage(Page):
         self._scanning = False
         self._drag = None
 
-        icon_button(self.actions, self.theme, None, self.manage_folders, text="音樂資料夾", size=32,
-                    accent=False).pack(side="right")
-        icon_button(self.actions, self.theme, t.Icon.REFRESH, self.rescan, "重新掃描", accent=False).pack(
-            side="right", padx=(0, 6))
+        menu_button(self.actions, self.theme, [("重新掃描", self.rescan),
+                                               ("音樂資料夾…", self.manage_folders)]).pack(side="right")
 
         self.body.grid_columnconfigure(1, weight=1)
         self.body.grid_rowconfigure(0, weight=1)
 
         # --- 左：清單 ---
-        self.side = ctk.CTkFrame(self.body, fg_color=t.CARD_BG, corner_radius=12, width=200)
+        self.side = ctk.CTkFrame(self.body, fg_color=t.GLASS_CARD, border_width=1, border_color=t.GLASS_BORDER, corner_radius=t.CARD_RADIUS, width=220)
         self.side.grid(row=0, column=0, sticky="nsw", padx=(0, 14))
         self.side.grid_propagate(False)
         self.side_list = ctk.CTkScrollableFrame(self.side, fg_color="transparent", width=184)
-        self.side_list.pack(fill="both", expand=True, padx=4, pady=6)
+        self.side_list.pack(fill="both", expand=True, padx=6, pady=10)
 
         # --- 右：歌曲 ---
-        right = ctk.CTkFrame(self.body, fg_color=t.CARD_BG, corner_radius=12)
+        right = ctk.CTkFrame(self.body, fg_color=t.GLASS_CARD, border_width=1, border_color=t.GLASS_BORDER, corner_radius=t.CARD_RADIUS)
         right.grid(row=0, column=1, sticky="nsew")
         right.grid_columnconfigure(0, weight=1)
         right.grid_rowconfigure(2, weight=1)
 
         header = ctk.CTkFrame(right, fg_color="transparent")
-        header.grid(row=0, column=0, sticky="ew", padx=16, pady=(14, 8))
+        header.grid(row=0, column=0, sticky="ew", padx=18, pady=(16, 8))
         self.view_title = ctk.CTkLabel(header, text="", font=t.FONT_H2, anchor="w")
         self.view_title.pack(side="left")
         self.count_label = ctk.CTkLabel(header, text="", font=t.FONT_SMALL, text_color=t.MUTED_TEXT)
         self.count_label.pack(side="left", padx=10)
         # 不用 textvariable：CTkEntry 綁定變數時不會顯示提示文字
-        self.search = ctk.CTkEntry(header, placeholder_text="搜尋歌名或演出者", width=180, height=30)
+        self.search = ctk.CTkEntry(header, placeholder_text="搜尋", width=160, height=32)
         self.search.bind("<KeyRelease>", lambda _e: self.fill_list())
         self.search.pack(side="right")
-        icon_button(header, self.theme, None, lambda: self.play_view(shuffle=True), text="隨機播放", size=30,
-                    accent=False).pack(side="right", padx=6)
-        icon_button(header, self.theme, None, lambda: self.play_view(), text="全部播放", size=30).pack(side="right")
+        icon_button(header, self.theme, t.Icon.SHUFFLE, lambda: self.play_view(shuffle=True), "隨機播放",
+                    size=34, accent=False).pack(side="right", padx=(6, 10))
+        play_all = icon_button(header, self.theme, None, lambda: self.play_view(), text=f"播放", size=34)
+        play_all.configure(width=84)
+        play_all.pack(side="right")
 
         # 直接播放：貼上網址（只在「直接播放」顯示）
         self.url_row = ctk.CTkFrame(right, fg_color="transparent")
-        self.url_row.grid(row=1, column=0, sticky="ew", padx=16, pady=(0, 10))
+        self.url_row.grid(row=1, column=0, sticky="ew", padx=18, pady=(0, 10))
         self.url_row.grid_columnconfigure(0, weight=1)
         self.url_entry = ctk.CTkEntry(self.url_row, height=34,
                                       placeholder_text="貼上 YouTube 影片或播放清單網址（只播放聲音）")
         self.url_entry.grid(row=0, column=0, sticky="ew")
         self.url_entry.bind("<Return>", lambda _e: self.add_url(play=True))
         self.url_entry.bind("<KeyRelease>", lambda _e: self._update_url_buttons(), add="+")
-        paste = icon_button(self.url_row, self.theme, None, self.paste_url, text="貼上", size=34, accent=False)
-        paste.configure(width=64)
-        paste.grid(row=0, column=1, padx=(8, 0))
-        self.url_add = icon_button(self.url_row, self.theme, None, lambda: self.add_url(play=False), text="加入",
-                                   size=34, accent=False)
-        self.url_add.configure(width=64, text_color_disabled=t.DISABLED_TEXT)
-        self.url_add.grid(row=0, column=2, padx=(6, 0))
+        self.url_entry.bind("<Button-3>", lambda _e: self.paste_url())
+        ToolTip(self.url_entry, "按 Enter 加入並播放；右鍵貼上")
+        self.url_add = icon_button(self.url_row, self.theme, t.Icon.ADD, lambda: self.add_url(play=False),
+                                   "只加入清單", size=34, accent=False)
+        self.url_add.grid(row=0, column=2, padx=(8, 0))
         self.url_play = icon_button(self.url_row, self.theme, None, lambda: self.add_url(play=True),
                                     text="加入並播放", size=34)
         self.url_play.configure(width=110)
@@ -179,15 +176,15 @@ class MusicPage(Page):
 
     def _apply_theme(self):
         mode = ctk.get_appearance_mode()
-        bg, fg, muted, head = LIST_COLORS.get(mode, LIST_COLORS["Dark"])
+        bg, fg, muted, head, selected = LIST_COLORS.get(mode, LIST_COLORS["Dark"])
         accent, accent_text, _ = self.theme.colors
         self.style.theme_use("clam") if self.style.theme_use() != "clam" else None
-        self.style.configure("Music.Treeview", background=bg, fieldbackground=bg, foreground=fg, rowheight=32,
+        self.style.configure("Music.Treeview", background=bg, fieldbackground=bg, foreground=fg, rowheight=36,
                              borderwidth=0, font=LIST_FONT)
         self.style.configure("Music.Treeview.Heading", background=head, foreground=muted, relief="flat",
-                             borderwidth=0, font=(t.FONT_FAMILY, 10))
+                             borderwidth=0, font=(t.FONT_FAMILY, 11))
         self.style.map("Music.Treeview.Heading", background=[("active", head)])
-        self.style.map("Music.Treeview", background=[("selected", accent)], foreground=[("selected", accent_text)])
+        self.style.map("Music.Treeview", background=[("selected", selected)], foreground=[("selected", fg)])
         self.style.layout("Music.Treeview", [("Treeview.treearea", {"sticky": "nswe"})])
         self.tree.tag_configure("playing", foreground=accent)
         self.tree.tag_configure("missing", foreground=muted)

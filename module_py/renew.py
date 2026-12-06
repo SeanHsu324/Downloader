@@ -478,12 +478,14 @@ def _update_tools(down_path, on_status, on_progress):
         state = {}
 
     updates = []
+    recorded = {}               # 更新前記錄的遠端版本（工具使用中、這次沒換成功時還原，下次啟動再更新）
     for tool_name in tool_names:
         path = os.path.join(bin_path, TOOL_RELATIVE_PATHS[tool_name])
         local_version = _tool_version(path, ["-version"] if tool_name == "ffmpeg.exe" else ["--version"])
         remote = releases.get(tool_name)
         remote_version_key = f"{tool_name}遠端版本"
         recorded_remote_version = state.get(remote_version_key)
+        recorded[tool_name] = recorded_remote_version
         if not os.path.exists(path) or (
             remote and recorded_remote_version and remote["version"] != recorded_remote_version
         ):
@@ -499,8 +501,17 @@ def _update_tools(down_path, on_status, on_progress):
         on_status(f"正在更新 {tool_name}…")
         base = index / len(updates)
         destination = os.path.join(bin_path, TOOL_RELATIVE_PATHS[tool_name])
-        _download_tool(tool_name, release, destination,
-                       lambda value, base=base: on_progress(base + value / len(updates)))
+        try:
+            _download_tool(tool_name, release, destination,
+                           lambda value, base=base: on_progress(base + value / len(updates)))
+        except PermissionError:
+            # 檔案正在使用（例如 DC 音樂機器人正在用 yt-dlp / FFmpeg 播歌）：這次先跳過，其他工具照常更新
+            log(f"{tool_name} 正在使用中，下次啟動時再更新")
+            if recorded.get(tool_name):
+                state[f"{tool_name}遠端版本"] = recorded[tool_name]
+            else:
+                state.pop(f"{tool_name}遠端版本", None)
+            continue
         state[tool_name] = _tool_version(destination, ["-version"] if tool_name == "ffmpeg.exe" else ["--version"])
         state[f"{tool_name}遠端版本"] = release["version"]
         log(f"{tool_name} 已更新至 {state[tool_name] or release['version']}")
@@ -510,13 +521,31 @@ def _update_tools(down_path, on_status, on_progress):
     return state, bool(updates)
 
 
-def check_tool_updates(down_path, root=None, on_done=None):
+def _update_dcbot_core(down_path, on_status, on_progress):
+    """DC 音樂機器人擴充（discord.py 等，有安裝才檢查）：和其他工具一起在啟動時更新。失敗不影響其他工具。"""
+    from . import dcbot_core
+    try:
+        updated, summary = dcbot_core.update(os.path.join(down_path, TOOLS_BIN_FOLDER), on_status, on_progress)
+        log(f"DC 音樂機器人擴充：{summary}" if not updated else f"DC 音樂機器人擴充已更新：{summary}")
+        return updated
+    except Exception as error:
+        log(f"DC 音樂機器人擴充更新失敗（繼續使用目前的版本）: {error}")
+        return False
+    finally:
+        dcbot_core.ready.set()
+
+
+def check_tool_updates(down_path, root=None, on_done=None, dcbot_core=False):
     """在背景檢查工具更新，不會卡住主視窗。
 
     只有真的需要下載時才顯示進度視窗。完成後設定 tools_ready，
     並在主執行緒呼叫 on_done(state)。
+    dcbot_core=True（有安裝 DC 音樂機器人擴充）時也檢查擴充的更新；檢查完才讓機器人啟動。
     """
     tools_ready.clear()
+    if dcbot_core:
+        from . import dcbot_core as core
+        core.ready.clear()
     window = {"win": None, "status": None, "bar": None}
 
     def ui(func):
@@ -559,11 +588,18 @@ def check_tool_updates(down_path, root=None, on_done=None):
     def worker():
         state = {}
         try:
-            state, _updated = _update_tools(down_path, on_status, on_progress)
-        except Exception as error:
-            log(f"工具更新失敗: {error}")
+            try:
+                state, _updated = _update_tools(down_path, on_status, on_progress)
+            except Exception as error:
+                log(f"工具更新失敗: {error}")
+            if dcbot_core:
+                ui(lambda: window["bar"].set(0) if window["bar"] is not None else None)
+                _update_dcbot_core(down_path, on_status, on_progress)
         finally:
             tools_ready.set()
+            if dcbot_core:
+                from . import dcbot_core as core
+                core.ready.set()          # 保險：不管發生什麼事，機器人都不會一直等
             ui(lambda: finish(state))
 
     threading.Thread(target=worker, name="ToolUpdates", daemon=True).start()

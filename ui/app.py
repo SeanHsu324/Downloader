@@ -21,6 +21,8 @@ from modules.log import logger  # type: ignore
 from modules.renew import check_for_updates_async, check_tool_updates  # type: ignore
 from ui import theme as t
 from ui.pages.cinema import CinemaPage
+from ui.pages.dcbot import DcBotPage
+from ui.dcbot import BotService
 from ui.pages.download import DownloadPage
 from ui import motion, single_instance
 from ui.island import Island
@@ -50,8 +52,6 @@ UI_QUEUE_POLL_MS = 50
 WINDOW_FADE_IN_S = 0.24
 WINDOW_FADE_OUT_S = 0.16
 WINDOW_RISE_PX = 18             # 主視窗出現時由下往上浮起的距離
-PAGE_SLIDE_PX = 28              # 切換頁面時新頁面從右邊滑入的距離
-PAGE_SLIDE_S = 0.2
 
 HELP_URL = "https://seanhsu324.github.io/Downloader/#showcase"
 _URL_RE = re.compile(r"https?://[^\s<>\"'{}]+")
@@ -99,6 +99,9 @@ class App(ctk.CTk, *_DND_BASES):
         # --- 版面：側邊欄 + 內容 ---
         self.grid_columnconfigure(1, weight=1)
         self.grid_rowconfigure(0, weight=1)
+        from ui.glass import Backdrop, GlassPanel, MARGIN
+        self.backdrop = Backdrop(self)
+        self.theme.on_apply(self.backdrop.apply_mode)
         self.sidebar = Sidebar(
             self, self.theme,
             items=[
@@ -110,28 +113,34 @@ class App(ctk.CTk, *_DND_BASES):
                 ("-", None, ""),
                 ("tools", t.Icon.TOOLS, "其他工具"),
                 ("island", IslandPage.icon, "靈動島"),
+                ("dcbot", DcBotPage.icon, "DC 音樂機器人"),
                 ("settings", t.Icon.SETTINGS, "設定"),
             ],
             on_select=self.show,
-            footer_items=[(t.Icon.HELP, "使用教學", lambda: self.open_url(HELP_URL))],
+            backdrop=self.backdrop,
         )
-        self.sidebar.grid(row=0, column=0, rowspan=2, sticky="ns")
-        self.content = ctk.CTkFrame(self, fg_color="transparent", corner_radius=0)
-        self.content.grid(row=0, column=1, sticky="nsew")
+        # 側邊欄、內容區、播放列都是浮在流動漸層上的玻璃面板，彼此相隔 MARGIN
+        self.sidebar.grid(row=0, column=0, rowspan=2, sticky="ns", padx=(MARGIN, 0), pady=MARGIN)
+        self.content = GlassPanel(self, self.backdrop)
+        self.content.grid(row=0, column=1, sticky="nsew", padx=MARGIN, pady=MARGIN)
         self.music = MusicController(self)
         self.cinema = Cinema()
         self.video = VideoController(self, self.cinema)
         self.player_bar = PlayerBar(self)
         from ui.widgets import PAGE_PADDING
-        self.player_bar.grid(row=1, column=1, sticky="ew", padx=PAGE_PADDING, pady=(0, 20))
+        self.player_bar.grid(row=1, column=1, sticky="ew", padx=MARGIN, pady=(0, MARGIN))
         self.player_bar.grid_remove()       # 只在音樂頁、而且有歌曲時顯示
 
         self.current_page = None
+        self.dcbot = BotService(self.settings)          # DC 音樂機器人（背景執行緒）
+        self.dcbot.library = self.music.library         # 機器人也能播媒體庫的歌
         self._setup_drag_and_drop()
         for name, page_class in (("download", DownloadPage), ("queue", QueuePage),
                                  ("music", MusicPage), ("cinema", CinemaPage), ("tools", ToolsPage),
-                                 ("island", IslandPage), ("settings", SettingsPage)):
+                                 ("island", IslandPage), ("dcbot", DcBotPage), ("settings", SettingsPage)):
             self.pages[name] = page_class(self)
+            self._park(self.pages[name])     # 先排版好放在畫面外，第一次切換也不用等
+        self.content.lift_rim()          # 玻璃光邊蓋在頁面上面
 
         self.bind("<FocusIn>", self._on_focus_in)
         # 靈動島的小功能：主程式開著就一直在背景運作（剪貼簿紀錄、提醒、專注計時）
@@ -152,8 +161,11 @@ class App(ctk.CTk, *_DND_BASES):
 
         self.theme.apply()
         self.show("download")
+        self.after(50, self.backdrop.start)
         self.after(UI_QUEUE_POLL_MS, self._drain_ui_queue)
         self.after(0, self._start_background_checks)
+        if self.settings.get_bool("dcbot_autostart") and self.dcbot.extension_installed():
+            self.after(3000, self.dcbot.start)
         self.after(SPLASH_MIN_MS, self._close_splash)
 
     # --- 視窗大小 ---
@@ -214,7 +226,8 @@ class App(ctk.CTk, *_DND_BASES):
         self._fade_in()
 
     def _start_background_checks(self):
-        check_tool_updates(config.INSTALL_DIR, self)
+        # 有安裝 DC 音樂機器人擴充時，連擴充（discord.py 等）一起檢查更新
+        check_tool_updates(config.INSTALL_DIR, self, dcbot_core=self.dcbot.extension_installed())
         if self.settings.get_bool("renew_check_button"):
             check_for_updates_async(self, manual=False)
 
@@ -228,22 +241,74 @@ class App(ctk.CTk, *_DND_BASES):
         page = self.pages[name]
         if self.current_page is not page:
             previous = self.current_page
-            if previous is not None:
-                previous.place_forget()
-            self.current_page = page
-            if self.animations and previous is not None and self.winfo_viewable():
-                # 新頁面從右邊滑入一小段距離（只移動位置，不改大小，所以不會重新排版）
-                page.place(relx=0, rely=0, relwidth=1, relheight=1, x=PAGE_SLIDE_PX)
-                page.update_idletasks()             # 先畫好新頁面再開始計時（理由同 _fade_in）
-                motion.Tween(self, PAGE_SLIDE_S,
-                             lambda p, page=page: page.place(relx=0, rely=0, relwidth=1, relheight=1,
-                                                             x=round(PAGE_SLIDE_PX * (1 - p))),
-                             key="page")
-            else:
+            # 換頁時先停止內容區的重繪，排版完成後一次畫出來：
+            # 不會看到新舊頁面混在一起、玻璃滑塊比頁面先出現的閃爍
+            frozen = previous is not None and self.winfo_viewable() and self._freeze_content(True)
+            try:
                 page.place(relx=0, rely=0, relwidth=1, relheight=1, x=0)
+                if previous is not None:
+                    self._park(previous)
+                self.current_page = page
+                if frozen:
+                    self.update_idletasks()
+                    for chip in list(self.backdrop.chips):     # 玻璃滑塊照排版好的位置先放好
+                        chip.update()
+            finally:
+                if frozen:
+                    self._freeze_content(False)
             self.sidebar.set_active(name, animate=self.animations and previous is not None)
             self.player_bar.refresh()
         page.on_show()
+
+    def _freeze_content(self, freeze):
+        """暫停 / 恢復內容區（與背景視窗）的重繪（WM_SETREDRAW）。成功時回傳 True。
+
+        恢復時先把內容區整個塗成透明色（看到的是乾淨的毛玻璃），再讓新頁面畫上去：
+        Tk 是一個元件一個元件畫的，不先清掉的話，舊頁面的殘影會和新頁面疊在一起閃一下。"""
+        try:
+            import ctypes
+            from ctypes import wintypes
+            user32, gdi32 = ctypes.windll.user32, ctypes.windll.gdi32
+            user32.SendMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+            user32.RedrawWindow.argtypes = [wintypes.HWND, ctypes.c_void_p, ctypes.c_void_p, wintypes.UINT]
+            user32.GetDCEx.argtypes = [wintypes.HWND, wintypes.HRGN, wintypes.DWORD]
+            user32.GetDCEx.restype = wintypes.HDC
+            user32.ReleaseDC.argtypes = [wintypes.HWND, wintypes.HDC]
+            gdi32.CreateSolidBrush.restype = wintypes.HBRUSH
+            user32.FillRect.argtypes = [wintypes.HDC, ctypes.POINTER(wintypes.RECT), wintypes.HBRUSH]
+            gdi32.DeleteObject.argtypes = [wintypes.HGDIOBJ]
+            content = self.content.winfo_id()
+            hwnds = [content]
+            back = getattr(self.backdrop, "window", None)
+            if back is not None and back.winfo_exists():
+                hwnds.append(back.winfo_id())
+            if freeze:
+                for hwnd in hwnds:
+                    user32.SendMessageW(hwnd, 0x000B, 0, 0)          # WM_SETREDRAW off
+                return True
+            for hwnd in hwnds:
+                user32.SendMessageW(hwnd, 0x000B, 1, 0)
+            # 內容區先清成透明色
+            r, g, b = (v >> 8 for v in self.winfo_rgb(self.content._apply_appearance_mode(t.GLASS_KEY)))
+            brush = gdi32.CreateSolidBrush(r | (g << 8) | (b << 16))
+            rect = wintypes.RECT(0, 0, self.content.winfo_width(), self.content.winfo_height())
+            hdc = user32.GetDCEx(content, None, 0x0002)           # DCX_CACHE：不避開子視窗，整塊塗掉
+            user32.FillRect(hdc, ctypes.byref(rect), brush)
+            user32.ReleaseDC(content, hdc)
+            gdi32.DeleteObject(brush)
+            for hwnd in reversed(hwnds):                          # 背景先畫，再畫內容
+                # RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW
+                user32.RedrawWindow(hwnd, None, None, 0x0001 | 0x0080 | 0x0100)
+            self.update()
+            return True
+        except Exception:
+            return False
+
+    @staticmethod
+    def _park(page):
+        """不顯示的頁面移到內容區左邊外面（不 place_forget）：切換頁面時只移動位置，
+        不必讓上百個圓角元件重新排版、重畫，切換就不會卡。"""
+        page.place(relx=-1, rely=0, relwidth=1, relheight=1, x=-40)
 
     # --- 視窗出現 / 消失的動畫 ---
 
@@ -290,6 +355,7 @@ class App(ctk.CTk, *_DND_BASES):
             self.drop_target_register(DND_TEXT)
             self.dnd_bind("<<Drop>>", self._on_drop)
             self.dnd_enabled = True
+            self.backdrop.enable_drop(DND_TEXT, self._on_drop)
         except Exception as error:
             log(f"拖曳功能初始化失敗: {error}")
 
@@ -489,6 +555,7 @@ class App(ctk.CTk, *_DND_BASES):
         if self.winfo_viewable():
             self._save_geometry()
         self.island.hide()
+        self.dcbot.shutdown()
         self.video.close()
         self.media_sessions.stop()
         self.music.close()

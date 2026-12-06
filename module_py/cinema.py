@@ -290,7 +290,7 @@ class Cinema:
         self.save()
 
     def resume_point(self, show):
-        """(集數索引, 開始秒數)：上次看的那一集；那一集看完了就接下一集。"""
+        """(集數索引, 開始秒數)：上次看的那一集；那一集看完了就接下一集；最後一集也看完了就從第一集重新開始。"""
         episodes = self.episodes(show)
         if not episodes:
             return None, 0.0
@@ -302,8 +302,9 @@ class Cinema:
         entry = self.progress(show, episodes[index])
         if entry.get("position"):
             return index, entry["position"]
-        if entry.get("watched") and index + 1 < len(episodes):
-            return index + 1, 0.0
+        if entry.get("watched"):
+            # 看完最後一集：從第一集重新開始（觀看紀錄保留，重看時再逐集更新）
+            return (index + 1, 0.0) if index + 1 < len(episodes) else (0, 0.0)
         return index, 0.0
 
     def last_index(self, show, episodes=None):

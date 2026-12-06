@@ -8,7 +8,7 @@ from modules import download as engine  # type: ignore
 from ui import theme as t
 from ui.errors import explain_error
 from ui.pages.queue import open_folder
-from ui.widgets import ToolTip, icon_button
+from ui.widgets import ToolTip, icon_button, menu_button
 
 DISPLAY_LIMIT = 100
 STATUS_TEXT = {"success": ("✓", "完成"), "partial": ("◐", "部分完成"), "failed": ("✗", "失敗")}
@@ -16,7 +16,7 @@ STATUS_TEXT = {"success": ("✓", "完成"), "partial": ("◐", "部分完成"),
 
 class HistoryRow(ctk.CTkFrame):
     def __init__(self, master, page, entry):
-        super().__init__(master, fg_color=t.CARD_BG, corner_radius=12)
+        super().__init__(master, fg_color=t.GLASS_CARD, border_width=1, border_color=t.GLASS_BORDER, corner_radius=t.CARD_RADIUS)
         self.grid_columnconfigure(0, weight=1)
         icon, status = STATUS_TEXT.get(entry.get("status"), ("?", ""))
         media = "MP3" if entry.get("media") == "mp3" else "MP4"
@@ -24,23 +24,23 @@ class HistoryRow(ctk.CTkFrame):
 
         title = ctk.CTkLabel(self, text=f"{icon}  {entry.get('title', '')}", anchor="w", font=t.FONT_H2,
                              justify="left")
-        title.grid(row=0, column=0, sticky="ew", padx=(14, 8), pady=(10, 0))
+        title.grid(row=0, column=0, sticky="ew", padx=(18, 8), pady=(14, 0))
         meta = f"{entry.get('time', '')}　·　{media}{kind}　·　{status}"
         if entry.get("status") != "success" and entry.get("error"):
             meta += f"：{explain_error(entry['error'])[0]}"
         meta_label = ctk.CTkLabel(self, text=meta, font=t.FONT_SMALL, text_color=t.MUTED_TEXT, anchor="w")
-        meta_label.grid(row=1, column=0, sticky="ew", padx=14, pady=(0, 10))
+        meta_label.grid(row=1, column=0, sticky="ew", padx=18, pady=(0, 14))
         if entry.get("error"):
             ToolTip(meta_label, lambda: explain_error(entry["error"])[1])
 
         buttons = ctk.CTkFrame(self, fg_color="transparent")
-        buttons.grid(row=0, column=1, rowspan=2, padx=(0, 12))
+        buttons.grid(row=0, column=1, rowspan=2, padx=(0, 14))
         icon_button(buttons, page.theme, t.Icon.FOLDER, lambda: open_folder(
             entry.get("folder"), (entry.get("files") or [None])[0] if len(entry.get("files") or []) == 1 else None),
-            "開啟資料夾", accent=False).pack(side="left", padx=2)
-        icon_button(buttons, page.theme, t.Icon.RETRY, lambda: page.redownload(entry), "重新下載", accent=False).pack(side="left", padx=2)
-        icon_button(buttons, page.theme, t.Icon.DELETE, lambda: page.remove(entry), "刪除這筆紀錄（不會刪除檔案）",
-                    accent=False).pack(side="left", padx=2)
+            "開啟資料夾", size=34, accent=False).pack(side="left", padx=3)
+        menu_button(buttons, page.theme, [("重新下載", lambda: page.redownload(entry)),
+                                          ("刪除這筆紀錄（不會刪除檔案）", lambda: page.remove(entry))],
+                    size=34, ghost=True).pack(side="left", padx=3)
         self.bind("<Configure>", lambda e: title.configure(wraplength=max(200, e.width - 160)))
 
 
@@ -65,7 +65,7 @@ class HistoryView(ctk.CTkFrame):
 
     def mark_dirty(self):
         self._dirty = True
-        if self.winfo_ismapped():
+        if getattr(self.winfo_toplevel(), "current_page", None) is self.page and self.winfo_ismapped():
             self.rebuild()
 
     def rebuild(self):

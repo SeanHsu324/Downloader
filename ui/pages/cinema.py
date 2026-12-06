@@ -15,7 +15,7 @@ from modules import cinema as cinema_module  # type: ignore
 from modules import music  # type: ignore
 from ui import dialogs
 from ui import theme as t
-from ui.widgets import Page, icon_button
+from ui.widgets import Page, icon_button, menu_button
 
 try:
     from tkinterdnd2 import DND_FILES
@@ -78,12 +78,12 @@ def _cover_color(image, x, y):
 
 class PosterCard(ctk.CTkFrame):
     def __init__(self, master, page, show):
-        super().__init__(master, fg_color=t.CARD_BG, corner_radius=12, width=CARD_W)
+        super().__init__(master, fg_color=t.CARD_BG, corner_radius=16, width=CARD_W)
         self.page, self.show = page, show
         cinema = page.cinema
         episodes = cinema.episodes(show)
         cover_image = page.covers.get(cinema, show, COVER)
-        self.cover = ctk.CTkLabel(self, text="", image=cover_image, cursor="hand2", corner_radius=8)
+        self.cover = ctk.CTkLabel(self, text="", image=cover_image, cursor="hand2", corner_radius=10)
         self.cover.pack(padx=8, pady=(8, 0))
         self.heart = ctk.CTkLabel(self.cover, text=FAV_ON if show.get("favorite") else FAV_OFF, width=30, height=30,
                                   font=(t.FONT_FAMILY, 17), text_color="#ff5c7a", fg_color="#1b1b1b",
@@ -119,8 +119,8 @@ class PosterCard(ctk.CTkFrame):
 class AddCard(ctk.CTkFrame):
     def __init__(self, master, page):
         # 大小在 CinemaPage.rebuild() 依實際的海報卡片設定，兩者完全一致
-        super().__init__(master, fg_color="transparent", corner_radius=12, width=CARD_W + 15,
-                         height=COVER[1] + 78, border_width=2, border_color=("#C9C9CE", "#3A3A3A"))
+        super().__init__(master, fg_color="transparent", corner_radius=16, width=CARD_W + 15,
+                         height=COVER[1] + 78, border_width=2, border_color=t.INPUT_BORDER)
         self.pack_propagate(False)
         inner = ctk.CTkFrame(self, fg_color="transparent")
         inner.place(relx=0.5, rely=0.5, anchor="center")
@@ -149,12 +149,12 @@ class CinemaPage(Page):
         self._columns = 0
         self._dirty = True
 
-        icon_button(self.actions, self.theme, None, self.add_folder, text="＋ 新增作品", size=32).pack(side="right")
-        self.sort_button = self.theme.segmented(ctk.CTkSegmentedButton(
-            self.actions, values=list(cinema_module.SORT_LABELS.values()), font=t.FONT_BODY, height=32,
-            command=self._on_sort))
-        self.sort_button.set(cinema_module.SORT_LABELS[self.cinema.sort])
-        self.sort_button.pack(side="right", padx=(0, 10))
+        # 新增作品：海報牆最後的「＋」卡片或把資料夾拖進來；這裡只留排序
+        self.sort_button = menu_button(self.actions, self.theme, lambda: [
+            (("✓ " if key == self.cinema.sort else "    ") + label, lambda k=key: self._on_sort(k))
+            for key, label in cinema_module.SORT_LABELS.items()],
+            text=cinema_module.SORT_LABELS[self.cinema.sort])
+        self.sort_button.pack(side="right")
 
         # --- 海報牆 ---
         self.wall = ctk.CTkScrollableFrame(self.body, fg_color="transparent")
@@ -198,8 +198,9 @@ class CinemaPage(Page):
         if self.current is None and self._dirty:
             self.rebuild()
 
-    def _on_sort(self, label):
-        self.cinema.sort = next(k for k, v in cinema_module.SORT_LABELS.items() if v == label)
+    def _on_sort(self, key):
+        self.cinema.sort = key
+        self.sort_button.configure(text=f"{cinema_module.SORT_LABELS[key]}  ⌄")
         self.cinema.save()
         self.rebuild()
 
@@ -311,35 +312,31 @@ class CinemaPage(Page):
         detail.grid_rowconfigure(1, weight=1)
         top = ctk.CTkFrame(detail, fg_color="transparent")
         top.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 10))
-        icon_button(top, self.theme, None, self.close_detail, text="← 返回", size=30, accent=False).pack(side="left")
+        icon_button(top, self.theme, None, self.close_detail, text="← 返回", size=32, accent=False).pack(side="left")
+        menu_button(top, self.theme, [
+            ("編輯作品…", lambda: self.edit(self.current)),
+            ("開啟資料夾", lambda: self._open_folder(self.current["folder"]) if self.current else None),
+            None,
+            ("從影院移除", lambda: self.remove(self.current)),
+        ]).pack(side="right")
 
         left = ctk.CTkFrame(detail, fg_color="transparent")
         left.grid(row=1, column=0, sticky="n", padx=(0, 18))
-        self.detail_cover = ctk.CTkLabel(left, text="", corner_radius=10)
+        self.detail_cover = ctk.CTkLabel(left, text="", corner_radius=14)
         self.detail_cover.pack()
-        self.resume_button = icon_button(left, self.theme, None, self._resume, text="繼續觀看", size=38)
-        self.resume_button.pack(fill="x", pady=(12, 6))
-        row = ctk.CTkFrame(left, fg_color="transparent")
-        row.pack(fill="x")
-        icon_button(row, self.theme, None, lambda: self.edit(self.current), text="編輯", size=32,
-                    accent=False).pack(side="left", fill="x", expand=True, padx=(0, 3))
-        icon_button(row, self.theme, None, lambda: self.remove(self.current), text="移除", size=32,
-                    accent=False).pack(side="left", fill="x", expand=True, padx=(3, 0))
+        self.resume_button = icon_button(left, self.theme, None, self._resume, text="繼續觀看", size=42)
+        self.resume_button.pack(fill="x", pady=(14, 6))
 
-        right = ctk.CTkFrame(detail, fg_color=t.CARD_BG, corner_radius=12)
+        right = ctk.CTkFrame(detail, fg_color=t.GLASS_CARD, border_width=1, border_color=t.GLASS_BORDER, corner_radius=t.CARD_RADIUS)
         right.grid(row=1, column=1, sticky="nsew")
         right.grid_columnconfigure(0, weight=1)
         right.grid_rowconfigure(2, weight=1)
         self.detail_title = ctk.CTkLabel(right, text="", font=t.FONT_H1, anchor="w")
-        self.detail_title.grid(row=0, column=0, sticky="ew", padx=18, pady=(14, 0))
+        self.detail_title.grid(row=0, column=0, sticky="ew", padx=20, pady=(18, 0))
         meta = ctk.CTkFrame(right, fg_color="transparent")
-        meta.grid(row=1, column=0, sticky="ew", padx=18, pady=(2, 8))
+        meta.grid(row=1, column=0, sticky="ew", padx=20, pady=(2, 8))
         self.detail_meta = ctk.CTkLabel(meta, text="", font=t.FONT_SMALL, text_color=t.MUTED_TEXT, anchor="w")
         self.detail_meta.pack(side="left")
-        folder_link = ctk.CTkLabel(meta, text="開啟資料夾", font=t.FONT_SMALL, text_color=t.MUTED_TEXT,
-                                   cursor="hand2")
-        folder_link.pack(side="right")
-        folder_link.bind("<Button-1>", lambda _e: self._open_folder(self.current["folder"]) if self.current else None)
 
         frame = ctk.CTkFrame(right, fg_color="transparent")
         frame.grid(row=2, column=0, sticky="nsew", padx=(10, 4), pady=(0, 10))
@@ -460,7 +457,7 @@ class EditDialog(dialogs._Dialog):
                                     corner_radius=8)
         self.preview.pack()
         for text, command in (("選擇圖片…", self._choose_image), ("從影片截圖", self._grab_frame)):
-            ctk.CTkButton(left, text=text, font=t.FONT_SMALL, height=28, width=132, corner_radius=8,
+            ctk.CTkButton(left, text=text, font=t.FONT_SMALL, height=28, width=132, corner_radius=t.PILL,
                           fg_color=t.ROW_BG, hover_color=t.NAV_HOVER, text_color=t.NAV_TEXT,
                           command=command).pack(pady=(6, 0))
         self.cover_hint = ctk.CTkLabel(left, text="", font=(t.FONT_FAMILY, 11), text_color=t.MUTED_TEXT)
@@ -477,7 +474,7 @@ class EditDialog(dialogs._Dialog):
         self.folder_var = tk.StringVar(value=show["folder"])
         ctk.CTkEntry(folder_row, textvariable=self.folder_var, font=t.FONT_SMALL, height=32,
                      state="readonly").pack(side="left", fill="x", expand=True)
-        ctk.CTkButton(folder_row, text="變更", font=t.FONT_SMALL, width=56, height=32, corner_radius=8,
+        ctk.CTkButton(folder_row, text="變更", font=t.FONT_SMALL, width=56, height=32, corner_radius=t.PILL,
                       fg_color=t.ROW_BG, hover_color=t.NAV_HOVER, text_color=t.NAV_TEXT,
                       command=self._choose_folder).pack(side="left", padx=(6, 0))
         self.count_label = ctk.CTkLabel(form, text="", font=(t.FONT_FAMILY, 11), text_color=t.MUTED_TEXT,

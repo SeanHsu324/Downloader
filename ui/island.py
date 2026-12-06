@@ -23,6 +23,11 @@ import customtkinter as ctk
 
 from modules import download_queue as dq  # type: ignore
 from ui import island_tabs
+import io
+
+from PIL import Image, ImageDraw, ImageEnhance, ImageTk
+
+from ui.island_edge import EdgeLayer
 from ui import theme as t
 from ui.widgets import ToolTip
 
@@ -54,18 +59,21 @@ PANEL_WIDTH = 440
 TAB = (300, 42)                 # 浮動膠囊的凸片：上半部藏在螢幕外，只露出 TAB_VISIBLE
 TAB_VISIBLE = 30
 TAB_RADIUS = 15
-TAB_SIDE_LENGTH = 120           # 停靠在左右兩側時，直式凸片的長度
+TAB_SIDE_LENGTH = 260           # 停靠在左右兩側時，直式凸片的長度（小動畫 + 直排的文字）
 NOTCH_TAB = (220, 30)           # 瀏海的凸片：整個露出、和邊緣相連
-NOTCH_SIDE_LENGTH = 140
+NOTCH_SIDE_LENGTH = 220
 SHOULDER = 12                   # 瀏海兩側內凹肩部的半徑
 TOP_MARGIN = 10                 # 浮動膠囊的面板離螢幕邊緣的距離
-EDGES = ("top", "bottom", "left", "right")
-CORNERS = ("top-left", "top-right", "bottom-left", "bottom-right")
+EDGES = ("top", "left", "right")          # 不能停在下方（會擋住工作列和視窗底部的按鈕）
+CORNERS = ("top-left", "top-right")
 CORNER_TAB = 64                 # 角落的凸片：圓形，只露出 CORNER_VISIBLE 的一角
 CORNER_VISIBLE = 40
 CORNER_ZONE = 140               # 拖到離角落多近（兩個方向都在範圍內）會吸附到角落
 
 TICK_MS = 400
+EQ_SHAPE = (0.30, 0.50, 1.0, 0.58, 0.84)   # 音量條的造型：五條、上下置中、圓頭（各條的基本高度）
+EQ_SPEED = 2.2                             # 音量條起伏的速度（越小越慢）
+EXTERNAL_PAUSED_KEEP_S = 600     # 其他程式暫停後，面板繼續顯示它多久（之後回到本程式的歌或時間）
 HOVER_POLL_MS = 60
 COLLAPSE_DELAY_S = 0.45         # 滑鼠離開面板多久後收回
 IDLE_HIDE_S = 1.5               # 沒有工作、滑鼠也不在附近時，凸片多久後藏起來
@@ -79,8 +87,7 @@ ACTIVITIES = {                  # 凸片可以顯示的活動（設定頁可以�
     "agents": "AI 助手工作中",
 }
 DOCK_CHOICES = {
-    "top": "上方中央", "bottom": "下方中央", "left": "左側", "right": "右側",
-    "top-left": "左上角", "top-right": "右上角", "bottom-left": "左下角", "bottom-right": "右下角",
+    "top": "上方中央", "left": "左側", "right": "右側", "top-left": "左上角", "top-right": "右上角",
 }
 DWELL_ZONE = 260                # 停靠邊的感應範圍（靈動島中心兩側各多少像素）
 PEEK_HOLD_S = 3.0               # 滑鼠停留叫出凸片後，至少顯示多久（讓滑鼠有時間移過去）
@@ -145,11 +152,18 @@ class Island(ctk.CTkToplevel):
         self._clip_until = 0.0
         self._alert = None              # 目前顯示中的提醒（彈出面板、不會自動收回）
         self._event = None              # 短暫通知 (文字, 圖示, 結束時間)，例如 AI 助手完成
+        self._external_seen = None      # 最後一次看到其他程式在播放的時間（本程式開始播放時清掉）
+        self._tab_cover = None          # 凸片音量條底下的縮圖 (key, 圖片內容)；沒有時是 None
+        self._cover_photo = (None, None)   # ((key, 邊長), PhotoImage)
         self._bubble = 0.0              # 分裂泡泡：0＝合在凸片裡，1＝完全分開
         self._bubble_item = None        # 泡泡裡顯示的第二件事
         self._bubble_tween = None
         self._dragging = False
         self._load_dock()
+        self._shift = 0.0               # 停在左右兩側時，面板沿著邊的暫時位移（實際像素；換分頁伸縮時固定上緣）
+        self._edge_polys = {}           # 形狀的多邊形（主體、泡泡、頸部），由 EdgeLayer 畫成平滑的形狀
+        self._edge_job = None
+        self.edge_layer = EdgeLayer(self)
         self._build()
         self._setup_drag()
         app.theme.on_apply(self.restyle)
@@ -184,11 +198,12 @@ class Island(ctk.CTkToplevel):
         self.pill = tk.Canvas(self, bg=KEY_COLOR, highlightthickness=0, bd=0)
         self.pill.pack(fill="both", expand=True)
         self.pill.pack_propagate(False)
-        self._shape = self.pill.create_polygon(0, 0, 0, 0, fill=self.c["bg"], outline=self.c["rim"] or "",
-                                               width=1 if self.c["rim"] else 0)
-        self._neck = self.pill.create_polygon(0, 0, 0, 0, fill=self.c["bg"], outline="")
-        self._bubble_shape = self.pill.create_polygon(0, 0, 0, 0, fill=self.c["bg"], outline=self.c["rim"] or "",
-                                                      width=1 if self.c["rim"] else 0)
+        # 形狀不用畫布的多邊形（透明色挖出的邊一定有鋸齒）：EdgeLayer 算出完全蓋住的像素畫成這張圖，
+        # 半透明的邊緣像素放在靈動島下面的分層視窗
+        self._shape_item = self.pill.create_image(0, 0, anchor="nw")
+        self._shape_photo = None
+        self._edge_polys = {}
+        self.edge_layer.set_colors(self.c["bg"], self.c["rim"], self.c["alpha"])
         self._build_tab()
         self._build_panel()
 
@@ -376,8 +391,15 @@ class Island(ctk.CTkToplevel):
     def _resize_panel(self):
         old = self._panel_height
         self._measure_panel()
-        if abs(self._panel_height - old) > 1:
-            self._animate([(0, self._geometry, None), (1, self._target(PANEL_MODE), ease_in_out)], 0.25)
+        if abs(self._panel_height - old) <= 1:
+            return
+        start, end = self._geometry, self._target(PANEL_MODE)
+        if self.vertical:
+            # 停在左右兩側時面板以停靠位置為中心：伸縮時視窗會同時移動和改變大小，Windows 先搬移舊畫面
+            # 再重畫內容，看起來會破圖。改成固定上緣、只伸縮下緣（和停在上方一樣），收回時再回到原位
+            shift = self._shift + (end[1] - start[1]) * self._scale() / 2
+            start, end = (*start, self._shift), (*end, shift)
+        self._animate([(0, start, None), (1, end, ease_in_out)], 0.25)
 
     def _pack_panel(self):
         pad_along = 10 + (SHOULDER if self.notch else 0)
@@ -478,6 +500,8 @@ class Island(ctk.CTkToplevel):
         """設定中的停靠位置：「邊|位置|錨點x|錨點y」。"""
         self.edge, self.pos, self._anchor = "top", 0.5, None
         parts = str(self.app.settings.get("island_dock") or "").split("|")
+        if len(parts) == 4 and parts[0].startswith("bottom"):
+            parts[0] = parts[0].replace("bottom", "top")       # 舊設定停在下方：改到同一個螢幕的上方
         if len(parts) == 4 and parts[0] in EDGES + CORNERS:
             try:
                 self.edge = parts[0]
@@ -541,11 +565,16 @@ class Island(ctk.CTkToplevel):
             return width, height, 0 if self.notch else -(depth - TAB_VISIBLE), 14 if self.notch else TAB_RADIUS
         return width, height, -(depth + 4), 14 if self.notch else TAB_RADIUS     # 完全藏在螢幕外
 
-    def _apply_geometry(self, width, height, inset, radius):
+    def _apply_geometry(self, width, height, inset, radius, shift=None):
+        if shift is not None:
+            self._shift = shift
         # CTk 會把寬高乘上縮放比例，但 x、y 是實際像素
         width, height = max(8, round(width)), max(8, round(height))
         radius = max(2, min(round(radius), width // 2, height // 2))
         s = self._scale()
+        if self.notch:
+            # 瀏海一律貼著螢幕邊緣：彈簧曲線衝過頭、收回時的水滴都不能讓它離開邊緣（只能往螢幕外藏）
+            inset = min(inset, 0)
         shoulder = SHOULDER if self.notch else 0
         extra = self._bubble_extra()
         win_w = width + (0 if self.vertical else 2 * shoulder) + extra
@@ -556,7 +585,7 @@ class Island(ctk.CTkToplevel):
             x = left + offset if self.edge.endswith("left") else right - offset - pw
             y = top + offset if self.edge.startswith("top") else bottom - offset - ph
         elif self.vertical:
-            y = top + self.pos * (bottom - top) - ph / 2
+            y = top + self.pos * (bottom - top) - ph / 2 + self._shift
             y = min(max(y, top), bottom - ph) if ph < bottom - top else y
             x = left + offset if self.edge == "left" else right - offset - pw
         else:
@@ -566,8 +595,53 @@ class Island(ctk.CTkToplevel):
         self.geometry(f"{win_w}x{win_h}+{round(x)}+{round(y)}")
         self._draw_shape(round(pw - extra * s), round(ph), radius * s, shoulder * s)
         self._draw_bubble(round(pw - extra * s), round(ph), s)
+        # 動畫中用較快的畫法，停下來後再畫一次高品質的
+        fast = self._anim_id is not None or self._tab_anim_id is not None
+        self._render_shape(round(pw), round(ph), fast)
         self.update_idletasks()             # 大小與形狀在同一次重繪中完成，不會閃
         self._geometry = (width, height, inset, radius)
+        self._place_edge(round(x), round(y), round(pw), round(ph), fast)
+
+    def _set_polygon(self, name, points):
+        """記下形狀的一部分（主體 main、泡泡 bubble、頸部 neck）；points 為 None＝不畫。"""
+        if points is None:
+            self._edge_polys.pop(name, None)
+        else:
+            self._edge_polys[name] = points
+
+    def _render_shape(self, width, height, fast):
+        """算出平滑的形狀：完全蓋住的像素畫在畫布上的圖片，邊緣交給 EdgeLayer。"""
+        polygons = [self._edge_polys[name] for name in ("neck", "main", "bubble") if name in self._edge_polys]
+        try:
+            image = self.edge_layer.prepare(width, height, polygons, KEY_COLOR, fast=fast)
+        except Exception:
+            return
+        if image is None:
+            return
+        photo = self._shape_photo
+        if photo is not None and (photo.width(), photo.height()) == image.size:
+            photo.paste(image)
+        else:
+            self._shape_photo = ImageTk.PhotoImage(image)
+            self.pill.itemconfigure(self._shape_item, image=self._shape_photo)
+        self.pill.tag_lower(self._shape_item)
+
+    def _place_edge(self, x, y, width, height, fast):
+        if not self.visible:
+            return
+        self.edge_layer.show_at(x, y)
+        if self._edge_job is not None:
+            self.after_cancel(self._edge_job)
+            self._edge_job = None
+        if fast:
+            self._edge_job = self.after(150, lambda: self._final_edge(x, y, width, height))
+
+    def _final_edge(self, x, y, width, height):
+        self._edge_job = None
+        if not self.visible:
+            return
+        self._render_shape(width, height, False)
+        self._place_edge(x, y, width, height, False)
 
     # --- 分裂泡泡（類似 iPhone 靈動島同時有兩件事時的分裂；只用在上下兩邊的凸片）---
 
@@ -598,8 +672,9 @@ class Island(ctk.CTkToplevel):
     def _draw_bubble(self, main_width, height, s):
         canvas = self.pill
         if not self._bubble_allowed() or self._bubble <= 0.01:
-            canvas.coords(self._bubble_shape, 0, 0, 0, 0)
-            canvas.coords(self._neck, 0, 0, 0, 0)
+            # 隱藏（不能只把座標設成 0：畫布仍會在左上角畫出一個點）
+            self._set_polygon("bubble", None)
+            self._set_polygon("neck", None)
             canvas.delete("bubble")
             return
         cx, cy, r = self._bubble_center(main_width, height, s)
@@ -609,7 +684,7 @@ class Island(ctk.CTkToplevel):
         for i in range(steps):
             a = 2 * math.pi * i / steps
             circle += [cx + r_now * math.cos(a), cy + r_now * math.sin(a)]
-        canvas.coords(self._bubble_shape, *circle)
+        self._set_polygon("bubble", circle)
         # 黏著的頸部：兩條往內凹的曲線連接凸片右端與泡泡；距離越遠越細，超過 NECK_BREAK 就斷開
         edge_x = main_width - 2 * s
         gap = (cx - r_now) - edge_x
@@ -627,10 +702,9 @@ class Island(ctk.CTkToplevel):
                 top.append((x, cy - w))
                 bottom.append((x, cy + w))
             points = [c for pt in top + bottom[::-1] for c in pt]
-            canvas.coords(self._neck, *points)
-            canvas.tag_lower(self._neck, self._bubble_shape)
+            self._set_polygon("neck", points)
         else:
-            canvas.coords(self._neck, 0, 0, 0, 0)
+            self._set_polygon("neck", None)
         self._draw_bubble_content(cx, cy, r_now, s)
 
     def _draw_bubble_content(self, cx, cy, r, s):
@@ -643,13 +717,7 @@ class Island(ctk.CTkToplevel):
         ring = r - 4 * s
         kind = item[0]
         if kind == "eq":
-            bar_w, bar_gap, full = 2.5 * s, 2 * s, ring * 1.3
-            x0 = cx - (4 * bar_w + 3 * bar_gap) / 2
-            for i in range(4):
-                level = 0.35 + 0.65 * abs(math.sin(now * (5.2 + i * 1.3) + i * 1.7))
-                bx = x0 + i * (bar_w + bar_gap)
-                canvas.create_rectangle(bx, cy + full / 2 - full * level, bx + bar_w, cy + full / 2,
-                                        fill=self.accent, outline="", tags="bubble")
+            self._draw_eq(canvas, cx, cy, ring * 1.5, s, now, True, self.accent, bar_w=2 * s, tags="bubble")
             return
         canvas.create_oval(cx - ring, cy - ring, cx + ring, cy + ring, outline=self.c["track"], width=2 * s,
                            tags="bubble")
@@ -704,7 +772,7 @@ class Island(ctk.CTkToplevel):
             points = self._rounded_rect(width, height, radius)
         else:
             points = self._notch_shape(width, height, radius, shoulder)
-        self.pill.coords(self._shape, *points)
+        self._set_polygon("main", points)
 
     @staticmethod
     def _rounded_rect(width, height, radius):
@@ -748,7 +816,10 @@ class Island(ctk.CTkToplevel):
         return points
 
     def _animate(self, keyframes, duration, on_done=None):
-        """keyframes：[(時間比例 0~1, (寬, 高, inset, 圓角), 曲線), ...]，第一個是起點。"""
+        """keyframes：[(時間比例 0~1, (寬, 高, inset, 圓角[, 位移]), 曲線), ...]，第一個是起點。"""
+        if self._shift and all(len(frame[1]) == 4 for frame in keyframes):
+            # 換狀態（收回、展開、隱藏）時，換分頁留下的位移一起平順地回到 0
+            keyframes = [(t0, (*g, self._shift if i == 0 else 0.0), c) for i, (t0, g, c) in enumerate(keyframes)]
         if self._anim_id is not None:
             self.after_cancel(self._anim_id)
             self._anim_id = None
@@ -855,6 +926,11 @@ class Island(ctk.CTkToplevel):
         self.panel.pack_forget()
         self._geometry = None
         self.mode = None
+        self._shift = 0.0
+        if self._edge_job is not None:
+            self.after_cancel(self._edge_job)
+            self._edge_job = None
+        self.edge_layer.hide()
         self.withdraw()
 
     # ------------------------------------------------------------------
@@ -949,15 +1025,16 @@ class Island(ctk.CTkToplevel):
         if not self._dragging:
             return
         self._anchor = (event.x_root, event.y_root)
+        self._shift = 0.0                      # 拖到新位置：以新的停靠位置為準
         left, top, right, bottom = self._work_area()
         x, y = event.x_root, event.y_root
-        distances = {"top": y - top, "bottom": bottom - y, "left": x - left, "right": right - x}
+        # 只能停在上方、左右兩側和上方兩個角落（拖到下半部時吸附到最近的左右兩側）
+        distances = {"top": y - top, "left": x - left, "right": right - x}
         edge = min(distances, key=distances.get)
         corner_zone = CORNER_ZONE * self._scale()
         horizontal = "left" if distances["left"] <= distances["right"] else "right"
-        vertical = "top" if distances["top"] <= distances["bottom"] else "bottom"
-        if distances[horizontal] <= corner_zone and distances[vertical] <= corner_zone:
-            edge = f"{vertical}-{horizontal}"
+        if distances[horizontal] <= corner_zone and distances["top"] <= corner_zone:
+            edge = f"top-{horizontal}"
         changed = edge != self.edge
         self.edge = edge
         if self.vertical:
@@ -999,12 +1076,27 @@ class Island(ctk.CTkToplevel):
         self._event = None
         return None
 
-    def external(self):
-        """其他程式正在播放的內容（本程式自己在播時不算）。"""
-        if self.app.music.playing or self.app.video.active or not self.shows("external"):
+    def external(self, paused=False):
+        """其他程式正在播放的內容（本程式自己在播時不算）。
+
+        本程式的歌播完或暫停後，其他程式開始播放就換成顯示它。
+        paused=True：剛才顯示的是其他程式、現在被暫停了，也回傳（面板要留著讓使用者按繼續）。
+        那個程式的視窗開在畫面上（沒有最小化）時不顯示；最小化或收到背景後才顯示。
+        """
+        if self.app.music.playing or self.app.video.active:
+            self._external_seen = None
+            return None
+        if not self.shows("external"):
             return None
         snapshot = getattr(self.app, "media_sessions", None) and self.app.media_sessions.snapshot
-        return snapshot if snapshot and snapshot.get("playing") else None
+        if not snapshot or snapshot.get("window_open"):     # 那個程式的視窗開著：本來就看得到，不顯示
+            return None
+        now = time.monotonic()
+        if snapshot.get("playing"):
+            self._external_seen = now
+            return snapshot
+        recent = self._external_seen is not None and now - self._external_seen < EXTERNAL_PAUSED_KEEP_S
+        return snapshot if paused and recent else None
 
     def busy_agent(self):
         if not self.shows("agents"):
@@ -1046,7 +1138,8 @@ class Island(ctk.CTkToplevel):
                     and self._idle_since and now - self._idle_since > IDLE_HIDE_S):
                 self._set_mode(HIDDEN)
         else:   # HIDDEN
-            if self.app.winfo_viewable() and self._alert is None and not self._dragging:
+            if (self.app.winfo_viewable() and self._alert is None and not self._dragging
+                    and now > self._peek_until):   # 從設定頁預覽時先留著
                 self.hide()                    # 主視窗開著（例如預覽或提醒結束後）就完全收起
                 return
             if self._at_edge(x, y):
@@ -1120,21 +1213,24 @@ class Island(ctk.CTkToplevel):
         controller = self.app.music
         track, video, downloads, tools, clip = (controller.current, self.app.video.summary(), self.downloads(),
                                                 self.tools(), self.clip())
-        external, event, agent = self.external(), self.event(), self.busy_agent()
+        external, event, agent = self.external(paused=True), self.event(), self.busy_agent()
         if not self.shows("music"):
             track, video = None, None
         if not self.shows("downloads"):
             downloads, tools = None, None
+        cover = None
         if event:
             items, marquee = [("glyph", event[1])], event[0]
         elif clip:
             items, marquee = [("glyph", t.Icon.PASTE)], "偵測到 YouTube 網址　·　移過來下載"
         elif video:
             items, marquee = [("glyph", t.Icon.MOVIE)], f"{video[0]}　·　{video[1]}"
+        elif external:                        # 本程式在播放時 external 是 None；播完、暫停後才輪到其他程式
+            items, marquee = [("eq", external["playing"])], f"{external['title']}　·　{external['app']}"
+            if external.get("thumbnail"):
+                cover = (external["key"], external["thumbnail"])
         elif track is not None and (controller.playing or not (downloads or tools)):
             items, marquee = [("eq", controller.playing)], track.title
-        elif external:
-            items, marquee = [("eq", True)], f"{external['title']}　·　{external['app']}"
         elif downloads:
             items, marquee = [("glyph", t.Icon.DOWNLOAD), ("bar", None if downloads[2] else downloads[1],
                                                            downloads[2])], ""
@@ -1146,7 +1242,7 @@ class Island(ctk.CTkToplevel):
             items, marquee = [("glyph", island_tabs.ICON_CLOCK)], f"{time.strftime('%H:%M')}　{self.date_text()}"
         if marquee != self._marquee:
             self._marquee, self._marquee_started = marquee, time.monotonic()
-        self._tab_items = items
+        self._tab_items, self._tab_cover = items, cover
         # 同時有第二件事（下載、轉檔，或主畫面是下載時的音樂）就分裂出小泡泡
         main_kind = items[0][0] if items else None
         second = None
@@ -1189,7 +1285,7 @@ class Island(ctk.CTkToplevel):
             return
         cy = height / 2
         gap = 10 * s
-        widths = {"glyph": 16 * s, "eq": 20 * s, "bar": 64 * s, "spinner": 14 * s}
+        widths = {"glyph": 16 * s, "eq": self._eq_size(height, s), "bar": 64 * s, "spinner": 14 * s}
         left_total = sum(widths[item[0]] for item in self._tab_items) + gap * (len(self._tab_items) - 1)
         if self._marquee:
             # 先畫文字，再用底色蓋住左側，左側的小動畫畫在最上面
@@ -1224,15 +1320,7 @@ class Island(ctk.CTkToplevel):
             canvas.create_text(x + size / 2, cy, text=item[1], fill=self.c["text"],
                                font=(t.icon_font()[0], -round(13 * s)))
         elif kind == "eq":
-            playing = item[1]
-            bar_w, bar_gap = 3 * s, 2.5 * s
-            full = height - 4 * s
-            for i in range(4):
-                level = (0.35 + 0.65 * abs(math.sin(now * (5.2 + i * 1.3) + i * 1.7))) if playing else 0.3
-                bar_h = max(3 * s, full * level)
-                bx = x + i * (bar_w + bar_gap)
-                canvas.create_rectangle(bx, cy + full / 2 - bar_h, bx + bar_w, cy + full / 2,
-                                        fill=accent if playing else self.c["muted"], outline="")
+            self._draw_eq_item(canvas, x + size / 2, cy, size, height - 6 * s, s, now, item[1])
         elif kind == "bar":
             fraction, paused = item[1], item[2]
             line_w = 4 * s
@@ -1254,6 +1342,54 @@ class Island(ctk.CTkToplevel):
             canvas.create_arc(cx - r, cy - r, cx + r, cy + r, start=-(now * 360) % 360, extent=270, style="arc",
                               outline=accent, width=2 * s)
 
+    def _eq_size(self, thickness, s):
+        """音量條在凸片上佔的大小；底下有縮圖時是縮圖的邊長（thickness：凸片的厚度）。"""
+        if self._tab_cover is None:
+            return 22 * s
+        return max(14 * s, min(thickness - 4 * s, 26 * s))
+
+    def _draw_eq(self, canvas, cx, cy, full, s, now, playing, color, bar_w=None, tags=None):
+        """五條圓頭、上下置中的音量條，以 (cx, cy) 為中心；full 是最高那一條的高度。"""
+        bar_w = bar_w or 2.4 * s
+        step = bar_w * 1.9
+        x0 = cx - step * (len(EQ_SHAPE) - 1) / 2
+        for i, base in enumerate(EQ_SHAPE):
+            level = base * (0.68 + 0.32 * math.sin(now * (EQ_SPEED + i * 0.37) + i * 1.9)) if playing else base * 0.5
+            half = max(0.4, (full * level - bar_w) / 2)        # 圓頭會再多出半個寬度
+            bx = x0 + i * step
+            canvas.create_line(bx, cy - half, bx, cy + half, fill=color, width=bar_w, capstyle="round",
+                               tags=tags or ())
+
+    def _draw_eq_item(self, canvas, cx, cy, size, full, s, now, playing):
+        """凸片上的音量條；其他程式有提供縮圖時，縮圖墊在底下、音量條疊在上面。"""
+        photo = self._cover_image(round(size)) if self._tab_cover is not None else None
+        if photo is None:
+            self._draw_eq(canvas, cx, cy, full, s, now, playing, self.accent if playing else self.c["muted"])
+            return
+        canvas.create_image(cx, cy, image=photo)
+        self._draw_eq(canvas, cx, cy, size * 0.62, s, now, playing, "#ffffff" if playing else "#c8c8c8",
+                      bar_w=max(1.6 * s, size * 0.085))
+
+    def _cover_image(self, side):
+        """縮圖：置中裁成正方形、圓角、調暗（白色音量條才看得清楚）。圖片壞掉時回傳 None。"""
+        key = (self._tab_cover[0], side)
+        if self._cover_photo[0] != key:
+            photo = None
+            try:
+                picture = Image.open(io.BytesIO(self._tab_cover[1])).convert("RGB")
+                short = min(picture.size)
+                left, top = (picture.width - short) // 2, (picture.height - short) // 2
+                picture = picture.crop((left, top, left + short, top + short)).resize((side, side), Image.LANCZOS)
+                picture = ImageEnhance.Brightness(picture).enhance(0.55).convert("RGBA")
+                mask = Image.new("L", (side * 4, side * 4), 0)
+                ImageDraw.Draw(mask).rounded_rectangle((0, 0, side * 4 - 1, side * 4 - 1), side, fill=255)
+                picture.putalpha(mask.resize((side, side), Image.LANCZOS))
+                photo = ImageTk.PhotoImage(picture, master=self)
+            except Exception:
+                photo = None
+            self._cover_photo = (key, photo)
+        return self._cover_photo[1]
+
     def _draw_tab_corner(self, canvas, width, height, s, now):
         """角落：露出的一角只放一個小動畫；下載 / 轉檔畫成環狀進度。"""
         cx, cy = width / 2, height / 2
@@ -1263,13 +1399,7 @@ class Island(ctk.CTkToplevel):
         accent = self.accent
         if "eq" in kinds:
             playing = self._tab_items[kinds.index("eq")][1]
-            bar_w, bar_gap, full = 3 * s, 2.5 * s, r * 1.2
-            x0 = cx - (4 * bar_w + 3 * bar_gap) / 2
-            for i in range(4):
-                level = (0.35 + 0.65 * abs(math.sin(now * (5.2 + i * 1.3) + i * 1.7))) if playing else 0.3
-                bx = x0 + i * (bar_w + bar_gap)
-                canvas.create_rectangle(bx, cy + full / 2 - full * level, bx + bar_w, cy + full / 2,
-                                        fill=accent if playing else self.c["muted"], outline="")
+            self._draw_eq(canvas, cx, cy, r * 1.3, s, now, playing, accent if playing else self.c["muted"])
             return
         if bar is not None:
             fraction, paused = bar[1], bar[2]
@@ -1289,12 +1419,34 @@ class Island(ctk.CTkToplevel):
             canvas.create_text(cx, cy, text=glyph, fill=self.c["text"], font=(t.icon_font()[0], -round(12 * s)))
 
     def _draw_tab_vertical(self, canvas, width, height, s, now):
-        """停靠在左右兩側：直的凸片，小動畫由上往下排、置中，不顯示文字。"""
+        """停靠在左右兩側：直的凸片，小動畫由上往下排，文字轉成直的接在下面（太長就往上捲動）。"""
         cx = width / 2
-        sizes = {"glyph": 16 * s, "eq": 18 * s, "bar": 54 * s, "spinner": 14 * s}
+        sizes = {"glyph": 16 * s, "eq": self._eq_size(width, s), "bar": 54 * s, "spinner": 14 * s}
         gap = 8 * s
         total = sum(sizes[item[0]] for item in self._tab_items) + gap * (len(self._tab_items) - 1)
-        y = max(0.0, (height - total) / 2)
+        if self._marquee:
+            # 和橫的凸片一樣：先畫文字，再用底色蓋住上面那一段，小動畫畫在最上面
+            y0 = total + gap
+            font = (t.FONT_FAMILY, -round(12 * s))
+            text_id = canvas.create_text(cx, 0, text=self._marquee, fill=self.c["text"], font=font, anchor="w",
+                                         angle=270)
+            bbox = canvas.bbox(text_id)
+            text_length = bbox[3] - bbox[1]
+            if text_length <= height - y0:
+                canvas.coords(text_id, cx, y0)
+            else:
+                spacing = 40 * s
+                loop = text_length + spacing
+                cycle = MARQUEE_PAUSE_S + loop / (MARQUEE_SPEED * s)
+                elapsed = (time.monotonic() - self._marquee_started) % cycle
+                offset = max(0.0, elapsed - MARQUEE_PAUSE_S) * MARQUEE_SPEED * s
+                canvas.coords(text_id, cx, y0 - offset)
+                canvas.create_text(cx, y0 - offset + loop, text=self._marquee, fill=self.c["text"], font=font,
+                                   anchor="w", angle=270)
+            canvas.create_rectangle(0, 0, width, y0 - 2, fill=self.c["bg"], outline="")
+            y = 0.0
+        else:
+            y = max(0.0, (height - total) / 2)
         accent = self.accent
         for item in self._tab_items:
             kind, size = item[0], sizes[item[0]]
@@ -1302,14 +1454,7 @@ class Island(ctk.CTkToplevel):
                 canvas.create_text(cx, y + size / 2, text=item[1], fill=self.c["text"],
                                    font=(t.icon_font()[0], -round(13 * s)))
             elif kind == "eq":
-                playing = item[1]
-                bar_w, bar_gap = 3 * s, 2.5 * s
-                x0 = cx - (4 * bar_w + 3 * bar_gap) / 2
-                for i in range(4):
-                    level = (0.35 + 0.65 * abs(math.sin(now * (5.2 + i * 1.3) + i * 1.7))) if playing else 0.3
-                    bx = x0 + i * (bar_w + bar_gap)
-                    canvas.create_rectangle(bx, y + size - max(3 * s, size * level), bx + bar_w, y + size,
-                                            fill=accent if playing else self.c["muted"], outline="")
+                self._draw_eq_item(canvas, cx, y + size / 2, size, min(size, 18 * s), s, now, item[1])
             elif kind == "bar":
                 fraction, paused = item[1], item[2]
                 line_w = 4 * s

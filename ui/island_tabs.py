@@ -4,6 +4,7 @@
 update() 由靈動島定時呼叫；分頁只在內容改變時重建列表，避免每次都重畫。
 '''
 
+import io
 import os
 import subprocess
 import time
@@ -11,6 +12,7 @@ import tkinter as tk
 
 import customtkinter as ctk
 
+from PIL import Image, ImageDraw
 from modules import desk, music  # type: ignore
 from ui import theme as t
 
@@ -38,6 +40,22 @@ ICON_POWER = ""
 ICON_ROBOT = "\uE99A"
 
 LIST_WIDTH = 380            # 列表文字可用寬度上限（邏輯像素）
+
+
+def cover_image(data, size, radius):
+    """其他程式提供的縮圖 → 置中裁成正方形、圓角的 CTkImage；圖片壞掉時回傳 None。"""
+    try:
+        picture = Image.open(io.BytesIO(data)).convert("RGBA")
+    except Exception:
+        return None
+    side = min(picture.size)
+    left, top = (picture.width - side) // 2, (picture.height - side) // 2
+    pixels = size * 3                                   # 高解析度螢幕也清楚
+    picture = picture.crop((left, top, left + side, top + side)).resize((pixels, pixels), Image.LANCZOS)
+    mask = Image.new("L", (pixels * 2, pixels * 2), 0)
+    ImageDraw.Draw(mask).rounded_rectangle((0, 0, pixels * 2 - 1, pixels * 2 - 1), radius * 6, fill=255)
+    picture.putalpha(mask.resize((pixels, pixels), Image.LANCZOS))
+    return ctk.CTkImage(picture, size=(size, size))
 
 
 def _ellipsize(island, text, size, width, bold=False):
@@ -115,10 +133,14 @@ class NowTab(IslandTab):
             button.pack(side="left", padx=2)
             if icon == t.Icon.PLAY:
                 self.play_button = button
+        # 關閉播放：只有本程式的歌才有（其他程式的播放不歸我們關）
+        self.stop_button = self.icon_button(self.controls, t.Icon.CLOSE, self._stop_playback, size=30)
+        self.stop_button.configure(font=t.icon_font(13), text_color=c["muted"])
         self.big_icon = self.label(self.header, t.Icon.MUSIC, width=36, height=36, fg_color=c["button"],
                                    corner_radius=8)
         self.big_icon.configure(font=t.icon_font(18))
         self.big_icon.pack(side="left", padx=(0, 10))
+        self._cover = (None, None)               # (其他程式那首歌的 key, CTkImage)
         titles = ctk.CTkFrame(self.header, fg_color="transparent")
         titles.pack(side="left", fill="x", expand=True)
         self.title_label = self.label(titles, "", 14, bold=True, anchor="w")
@@ -153,9 +175,27 @@ class NowTab(IslandTab):
             bar.configure(progress_color=self.island.accent)
             bar.set(0)
 
+    def _set_icon(self, glyph, external=None):
+        """左邊的大圖示：其他程式有提供縮圖就顯示縮圖，否則顯示圖示。"""
+        image = None
+        if external is not None and external.get("thumbnail"):
+            if self._cover[0] != external["key"]:
+                self._cover = (external["key"], cover_image(external["thumbnail"], 36, 8))
+            image = self._cover[1]
+        if image is not None:
+            if self.big_icon.cget("image") is not image:
+                self.big_icon.configure(image=image, text="", fg_color="transparent")
+        elif self.big_icon.cget("image") is not None or self.big_icon.cget("text") != glyph:
+            self.big_icon.configure(image=None, text=glyph, fg_color=self.c["button"])
+
+    def _stop_playback(self):
+        """關閉本程式的播放：停止並清掉正在播放的歌，面板回到時間（或其他程式的播放）。"""
+        self.app.music.stop()
+        self.island.refresh()
+
     def _control(self, action):
-        """播放控制：本程式在播放時控制自己，否則控制其他程式（Spotify、瀏覽器…）。"""
-        if self.app.music.current is None and self.island.external() is not None:
+        """播放控制：面板顯示的是其他程式（Spotify、瀏覽器…）就控制它，否則控制本程式。"""
+        if self.app.video.summary() is None and self.island.external(paused=True) is not None:
             getattr(self.app.media_sessions, action)()
             return
         {"previous": self.app.music.previous, "next": self.app.music.next,
@@ -191,21 +231,26 @@ class NowTab(IslandTab):
         island, controller = self.island, self.app.music
         track, video, downloads, tools, clip = (controller.current, self.app.video.summary(), island.downloads(),
                                                 island.tools(), island.clip())
-        external = island.external() if video is None and track is None else None
+        external = island.external(paused=True) if video is None else None    # 本程式在播放時是 None
         show_music = video is None and (track is not None or external is not None)
-        narrow = 185 if show_music else 330
+        local = show_music and external is None
+        narrow = (150 if local else 185) if show_music else 330
+        if local and not self.stop_button.winfo_manager():
+            self.stop_button.pack(side="left", padx=(6, 0))
+        elif not local and self.stop_button.winfo_manager():
+            self.stop_button.pack_forget()
         if video is not None:
-            self.big_icon.configure(text=t.Icon.MOVIE)
+            self._set_icon(t.Icon.MOVIE)
             self.title_label.configure(text=_ellipsize(island, video[0], 14, narrow, True))
             self.sub_label.configure(text=_ellipsize(island, f"正在觀看：{video[1]}", 11, narrow))
         elif external is not None:
-            self.big_icon.configure(text=t.Icon.MUSIC)
+            self._set_icon(t.Icon.MUSIC, external)
             self.title_label.configure(text=_ellipsize(island, external["title"], 14, narrow, True))
             self.sub_label.configure(text=_ellipsize(
                 island, " · ".join(x for x in (external["artist"], external["app"]) if x), 11, narrow))
             self.play_button.configure(text=t.Icon.PAUSE if external["playing"] else t.Icon.PLAY)
         elif track is not None:
-            self.big_icon.configure(text=t.Icon.MUSIC)
+            self._set_icon(t.Icon.MUSIC)
             self.title_label.configure(text=_ellipsize(island, track.title, 14, narrow, True))
             self.sub_label.configure(text=_ellipsize(
                 island, " · ".join(x for x in (track.artist, controller.queue.source) if x), 11, narrow))
@@ -215,7 +260,7 @@ class NowTab(IslandTab):
             self.time_label.configure(text=music.format_time(position))
             self.length_label.configure(text=music.format_time(duration))
         else:
-            self.big_icon.configure(text=ICON_CLOCK)
+            self._set_icon(ICON_CLOCK)
             self.title_label.configure(text=time.strftime("%H:%M"))
             self.sub_label.configure(text=island.date_text() + ("　·　目前沒有進行中的工作"
                                                                if not (downloads or tools or clip) else ""))

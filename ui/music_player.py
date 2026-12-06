@@ -9,6 +9,7 @@ from modules import music, player, stream_cache  # type: ignore
 from modules.log import logger  # type: ignore
 from ui import dialogs
 from ui import theme as t
+from ui.glass import GlassButton, GlassPanel
 from ui.widgets import ToolTip
 
 POLL_MS = 300
@@ -346,14 +347,14 @@ class InstallDialog(ctk.CTkToplevel):
         self.on_done(error is None)
 
 
-class PlayerBar(ctk.CTkFrame):
+class PlayerBar(GlassPanel):
     """音樂頁底部的播放列：在音樂頁、而且有歌曲時才出現（其他頁由靈動島控制）。"""
 
     HEIGHT = 68
 
     def __init__(self, app):
         # 與歌單、歌曲列表同一層的卡片：同樣的底色、圓角與左右邊距
-        super().__init__(app, height=self.HEIGHT, corner_radius=12, fg_color=t.CARD_BG)
+        super().__init__(app, app.backdrop, height=self.HEIGHT)
         self.app = app
         self.controller = app.music
         self._dragging = False
@@ -408,11 +409,13 @@ class PlayerBar(ctk.CTkFrame):
         app.theme.on_apply(self._apply_theme)
 
     def _icon(self, master, icon, command, tooltip, size=30, accent=False):
-        button = ctk.CTkButton(master, text=icon, font=t.icon_font(15 if size < 34 else 17), width=size, height=size,
-                               corner_radius=size // 2, command=command, fg_color="transparent",
-                               hover_color=t.NAV_HOVER, text_color=t.NAV_TEXT)
         if accent:
-            self.app.theme.button(button)
+            button = GlassButton(master, text=icon, font=(t.FONT_FAMILY, 15 if size < 34 else 17), width=size,
+                                 height=size, icon=True, command=command)
+        else:
+            button = ctk.CTkButton(master, text=icon, font=t.icon_font(15 if size < 34 else 17), width=size,
+                                   height=size, corner_radius=t.BUTTON_RADIUS, command=command, fg_color="transparent",
+                                   hover_color=t.NAV_HOVER, text_color=t.NAV_TEXT)
         button.pack(side="left", padx=3)
         if tooltip:
             ToolTip(button, tooltip)

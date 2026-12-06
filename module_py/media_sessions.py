@@ -5,6 +5,8 @@
 '''
 
 import asyncio
+import ctypes
+import os
 import threading
 import time
 
@@ -14,6 +16,8 @@ except ImportError:
     logger = None
 
 POLL_S = 1.0
+THUMBNAIL_MAX_BYTES = 8 * 1024 * 1024
+THUMBNAIL_RETRIES = 5        # 剛換歌時縮圖可能還沒準備好：再試幾次
 
 # AppUserModelID / 執行檔名稱 → 顯示名稱（其他的取執行檔名）
 APP_NAMES = {
@@ -32,7 +36,10 @@ APP_NAMES = {
     "musicbee": "MusicBee",
     "netease": "網易雲音樂",
     "kkbox": "KKBOX",
+    "308046b0af4a39cb": "Firefox",          # Firefox 回報的是這串代碼，不是名稱
 }
+# 來源代碼和執行檔名對不上的：代碼裡的關鍵字 → 執行檔名（不含 .exe）
+APP_PROCESSES = {"308046b0af4a39cb": "firefox", "zunemusic": "microsoft.media.player"}
 
 
 def media_set_logger(log_instance):
@@ -57,14 +64,90 @@ def app_name(app_id):
     return name[:-4] if name.lower().endswith(".exe") else (name or "其他程式")
 
 
+def _window_process(user32, kernel32, hwnd):
+    """視窗所屬程式的執行檔名（小寫、不含 .exe）；讀不到時回傳空字串。"""
+    pid = ctypes.c_ulong()
+    user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+    handle = kernel32.OpenProcess(0x1000, False, pid.value)          # PROCESS_QUERY_LIMITED_INFORMATION
+    if not handle:
+        return ""
+    try:
+        buffer, size = ctypes.create_unicode_buffer(1024), ctypes.c_ulong(1024)
+        if not kernel32.QueryFullProcessImageNameW(handle, 0, buffer, ctypes.byref(size)):
+            return ""
+        return os.path.splitext(os.path.basename(buffer.value))[0].lower()
+    finally:
+        kernel32.CloseHandle(handle)
+
+
+def open_window_processes():
+    """畫面上開著（看得到、沒有最小化）的視窗各屬於哪些程式：執行檔名的集合。"""
+    try:
+        user32, kernel32, dwmapi = ctypes.windll.user32, ctypes.windll.kernel32, ctypes.windll.dwmapi
+    except Exception:
+        return set()
+    user32.GetWindowThreadProcessId.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_ulong)]
+    kernel32.OpenProcess.restype = ctypes.c_void_p
+    kernel32.OpenProcess.argtypes = [ctypes.c_ulong, ctypes.c_int, ctypes.c_ulong]
+    kernel32.QueryFullProcessImageNameW.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_wchar_p,
+                                                    ctypes.POINTER(ctypes.c_ulong)]
+    kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+    for function in (user32.IsWindowVisible, user32.IsIconic, user32.GetWindowTextLengthW):
+        function.argtypes = [ctypes.c_void_p]
+    user32.GetWindowLongW.argtypes = [ctypes.c_void_p, ctypes.c_int]
+    dwmapi.DwmGetWindowAttribute.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_void_p, ctypes.c_ulong]
+    names = set()
+
+    def visit(hwnd, _param):
+        try:
+            if (not user32.IsWindowVisible(hwnd) or user32.IsIconic(hwnd)
+                    or not user32.GetWindowTextLengthW(hwnd)
+                    or user32.GetWindowLongW(hwnd, -20) & 0x80):       # WS_EX_TOOLWINDOW：浮動小工具不算
+                return True
+            cloaked = ctypes.c_int(0)                                   # 在別的虛擬桌面、或被系統藏起來
+            dwmapi.DwmGetWindowAttribute(hwnd, 14, ctypes.byref(cloaked), ctypes.sizeof(cloaked))
+            if not cloaked.value:
+                name = _window_process(user32, kernel32, hwnd)
+                if name:
+                    names.add(name)
+        except Exception:
+            pass
+        return True
+
+    callback = ctypes.WINFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p)(visit)
+    try:
+        user32.EnumWindows(callback, 0)
+    except Exception:
+        return set()
+    return names
+
+
+def window_open(app_id, processes):
+    """這個播放來源的視窗是不是開在畫面上（processes：open_window_processes() 的結果）。"""
+    lower = (app_id or "").lower()
+    if not lower:
+        return False
+    wanted = {process for key, process in APP_PROCESSES.items() if key in lower}
+    stem = os.path.splitext(lower.split("!")[-1].split("\\")[-1])[0]
+    for process in processes:
+        if process in wanted or process == stem or (len(process) >= 4 and process in lower):
+            return True
+    return False
+
+
 class MediaSessions:
-    """snapshot：{"app", "title", "artist", "playing", "can_next", "can_previous"} 或 None。"""
+    """snapshot：{"app", "title", "artist", "playing", "can_next", "can_previous", "thumbnail", "key"} 或 None。
+
+    thumbnail 是圖片檔的內容（bytes，沒有時是 None）；key 在換歌時才會變，介面用它判斷要不要重新載入縮圖。
+    window_open：那個程式的視窗開在畫面上（沒有最小化）——使用者本來就看得到，靈動島不必再顯示。
+    """
 
     def __init__(self):
         self.snapshot = None
         self.available = True
         self._loop = None
         self._session = None
+        self._thumbnail = (None, None, 0)       # (key, 圖片內容, 已嘗試次數)
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._run, name="MediaSessions", daemon=True)
         self._thread.start()
@@ -96,18 +179,47 @@ class MediaSessions:
                 self.snapshot = None
             await asyncio.sleep(POLL_S)
 
-    @staticmethod
-    async def _read(session):
+    async def _read_thumbnail(self, key, props):
+        """同一首歌只讀一次；讀不到時再試幾次（瀏覽器常常晚一點才提供縮圖）。"""
+        cached_key, data, tries = self._thumbnail
+        if cached_key == key and (data is not None or tries >= THUMBNAIL_RETRIES):
+            return data
+        tries = tries + 1 if cached_key == key else 1
+        data = None
+        try:
+            reference = props.thumbnail
+            if reference is not None:
+                from winrt.windows.storage.streams import Buffer, InputStreamOptions
+                stream = await reference.open_read_async()
+                try:
+                    size = int(stream.size)
+                    if 0 < size <= THUMBNAIL_MAX_BYTES:
+                        buffer = Buffer(size)
+                        await stream.read_async(buffer, size, InputStreamOptions.READ_AHEAD)
+                        data = bytes(buffer)[:int(buffer.length)] or None
+                finally:
+                    stream.close()
+        except Exception:
+            data = None
+        self._thumbnail = (key, data, tries)
+        return data
+
+    async def _read(self, session):
         props = await session.try_get_media_properties_async()
         info = session.get_playback_info()
         controls = info.controls
         title = (props.title or "").strip()
         if not title:
             return None
+        artist = (props.artist or "").strip()
+        key = (session.source_app_user_model_id, title, artist)
         return {
             "app": app_name(session.source_app_user_model_id),
             "title": title,
-            "artist": (props.artist or "").strip(),
+            "artist": artist,
+            "key": key,
+            "window_open": window_open(session.source_app_user_model_id, open_window_processes()),
+            "thumbnail": await self._read_thumbnail(key, props),
             "playing": int(info.playback_status) == 4,          # 4 = Playing
             "can_next": bool(controls.is_next_enabled),
             "can_previous": bool(controls.is_previous_enabled),

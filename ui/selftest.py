@@ -95,9 +95,30 @@ def run(report_path, pdf_path=None) -> int:
             instance.close()
         return f"played {title} ({duration:.1f}s)"
 
+    def dcbot_core():
+        """DC 機器人擴充（不打包、需要時下載）：下載和載入需要的東西要在主程式裡。"""
+        from modules import dcbot_core as core
+        from packaging.requirements import Requirement  # noqa
+        from packaging.tags import sys_tags
+        import audioop, http.cookies, ctypes.util, email.parser  # noqa: 擴充用到、主程式本身沒用的標準函式庫
+        if not core.app_version("idna"):
+            raise RuntimeError("讀不到 idna 的版本（spec 要 copy_metadata('idna')）")
+        if not any(True for _ in sys_tags()):
+            raise RuntimeError("無法判斷可用的 wheel 標籤")
+        if getattr(sys, "frozen", False) and not os.path.isfile(os.path.join(sys._MEIPASS, "python3.dll")):
+            raise RuntimeError("缺少 python3.dll（擴充的 abi3 套件需要）")
+        if getattr(sys, "frozen", False):
+            try:
+                import discord  # noqa
+            except ImportError:
+                pass
+            else:
+                raise RuntimeError("discord.py 被打包進去了（應該是另外下載的擴充）")
+        return "擴充所需元件齊全"
+
     for name, func in (("modules", modules), ("ui_libs", ui_libs), ("drag_and_drop", drag_and_drop),
                        ("https", https), ("pdf_to_word", pdf_to_word), ("music_playback", music_playback),
-                       ("media_controls", media_controls)):
+                       ("media_controls", media_controls), ("dcbot_core", dcbot_core)):
         _check(results, name, func)
 
     ok = all(r["ok"] for r in results)

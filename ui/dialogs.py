@@ -40,15 +40,19 @@ class _Dialog(ctk.CTkToplevel):
     def _buttons(self, ok_text, cancel_text=None, danger=False):
         row = ctk.CTkFrame(self.body, fg_color="transparent")
         row.pack(fill="x", pady=(18, 0))
-        ok = ctk.CTkButton(row, text=ok_text, font=t.FONT_BUTTON, width=110, height=34, corner_radius=8,
-                           command=self._ok)
+        if danger:
+            ok = ctk.CTkButton(row, text=ok_text, font=t.FONT_BUTTON, width=110, height=34, corner_radius=t.PILL,
+                               command=self._ok)
+        else:
+            from ui.glass import GlassButton
+            ok = GlassButton(row, text=ok_text, font=t.FONT_BUTTON, width=110, height=36, command=self._ok)
         if danger:
             ok.configure(fg_color=("#C62828", "#B23A3A"), hover_color=("#A31F1F", "#8F2E2E"), text_color="white")
         else:
             self.app.theme.button(ok)
         ok.pack(side="right")
         if cancel_text:
-            ctk.CTkButton(row, text=cancel_text, font=t.FONT_BUTTON, width=96, height=34, corner_radius=8,
+            ctk.CTkButton(row, text=cancel_text, font=t.FONT_BUTTON, width=96, height=34, corner_radius=t.PILL,
                           fg_color=t.ROW_BG, hover_color=t.NAV_HOVER, text_color=t.NAV_TEXT,
                           command=self._cancel).pack(side="right", padx=(0, 8))
         self.bind("<Return>", lambda _e: self._ok())

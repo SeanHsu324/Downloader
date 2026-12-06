@@ -10,8 +10,9 @@ from modules import download as engine  # type: ignore
 from modules import download_queue as dq  # type: ignore
 from modules.download import format_eta, format_speed  # type: ignore
 from ui import theme as t
+from ui.glass import GlassSegmented
 from ui.errors import explain_error
-from ui.widgets import Page, ToolTip, icon_button
+from ui.widgets import Page, ToolTip, icon_button, menu_button
 
 
 def open_folder(path, select_file=None):
@@ -70,7 +71,7 @@ def describe_item(item) -> tuple:
 
 class QueueRow(ctk.CTkFrame):
     def __init__(self, master, page, item):
-        super().__init__(master, fg_color=t.CARD_BG, corner_radius=12)
+        super().__init__(master, fg_color=t.GLASS_CARD, border_width=1, border_color=t.GLASS_BORDER, corner_radius=t.CARD_RADIUS)
         self.page = page
         self.item = item
         self.detail = None
@@ -79,26 +80,30 @@ class QueueRow(ctk.CTkFrame):
         kind = {engine.KIND_PLAYLIST: "播放清單", engine.KIND_CHANNEL: "頻道"}.get(item.request.kind)
         media = "MP3" if item.request.media == "mp3" else "MP4"
         self.title_label = ctk.CTkLabel(self, text=item.title, anchor="w", font=t.FONT_H2)
-        self.title_label.grid(row=0, column=0, sticky="ew", padx=(14, 8), pady=(10, 0))
+        self.title_label.grid(row=0, column=0, sticky="ew", padx=(18, 8), pady=(14, 0))
         self.tag_label = ctk.CTkLabel(self, text=f"{media}" + (f" · {kind}" if kind else ""), font=t.FONT_SMALL,
                                       text_color=t.MUTED_TEXT, anchor="w")
-        self.tag_label.grid(row=1, column=0, sticky="ew", padx=14)
+        self.tag_label.grid(row=1, column=0, sticky="ew", padx=18)
 
         buttons = ctk.CTkFrame(self, fg_color="transparent")
-        buttons.grid(row=0, column=1, rowspan=2, padx=(0, 12), pady=(10, 0), sticky="ne")
-        self.toggle_button = icon_button(buttons, page.theme, t.Icon.PAUSE, self._toggle, lambda: self._toggle_tip())
-        self.toggle_button.pack(side="left", padx=2)
+        buttons.grid(row=0, column=1, rowspan=2, padx=(0, 14), pady=(14, 0), sticky="ne")
+        self.toggle_button = icon_button(buttons, page.theme, t.Icon.PAUSE, self._toggle, lambda: self._toggle_tip(),
+                                         size=34, accent=False)
+        self.toggle_button.pack(side="left", padx=3)
         self.remove_button = icon_button(buttons, page.theme, t.Icon.CANCEL, self._cancel_or_remove,
                                          lambda: "移除" if self.item.state in dq.FINISHED_STATES else "取消下載",
-                                         accent=False)
-        self.remove_button.pack(side="left", padx=2)
-        icon_button(buttons, page.theme, t.Icon.FOLDER, self._open, "開啟資料夾", accent=False).pack(side="left", padx=2)
+                                         size=34, accent=False)
+        self.remove_button.configure(fg_color="transparent")
+        self.remove_button.pack(side="left", padx=3)
+        # 右鍵：開啟資料夾（完成後主按鈕也會變成開啟資料夾）
+        for widget in (self, self.title_label, self.tag_label):
+            widget.bind("<Button-3>", self._context_menu)
 
         self.bar = page.theme.progress(ctk.CTkProgressBar(self, height=8))
         self.bar.set(0)
-        self.bar.grid(row=2, column=0, columnspan=2, sticky="ew", padx=14, pady=(8, 0))
+        self.bar.grid(row=2, column=0, columnspan=2, sticky="ew", padx=18, pady=(10, 0))
         self.status_label = ctk.CTkLabel(self, text="", anchor="w", font=t.FONT_SMALL, text_color=t.MUTED_TEXT)
-        self.status_label.grid(row=3, column=0, columnspan=2, sticky="ew", padx=14, pady=(2, 8))
+        self.status_label.grid(row=3, column=0, columnspan=2, sticky="ew", padx=18, pady=(4, 12))
         ToolTip(self.status_label, lambda: self.detail)
         self.bind("<Configure>", lambda e: self.title_label.configure(wraplength=max(200, e.width - 170)))
         self.refresh()
@@ -114,6 +119,8 @@ class QueueRow(ctk.CTkFrame):
             self.toggle_button.configure(text=t.Icon.PAUSE, state="normal")
         elif state in (dq.PAUSED, dq.FAILED, dq.PARTIAL, dq.CANCELLED):
             self.toggle_button.configure(text=t.Icon.PLAY if state == dq.PAUSED else t.Icon.RETRY, state="normal")
+        elif state == dq.DONE:
+            self.toggle_button.configure(text=t.Icon.FOLDER, state="normal")
         else:
             self.toggle_button.configure(state="disabled")
         self.remove_button.configure(state="disabled" if state in (dq.PAUSING, dq.CANCELLING) else "normal")
@@ -122,14 +129,26 @@ class QueueRow(ctk.CTkFrame):
         state = self.item.state
         if state in (dq.RUNNING, dq.WAITING):
             return "暫停"
+        if state == dq.DONE:
+            return "開啟資料夾"
         return "繼續下載" if state == dq.PAUSED else "重新下載"
 
     def _toggle(self):
         queue = self.page.app.queue
         if self.item.state in (dq.RUNNING, dq.WAITING):
             queue.pause(self.item)
+        elif self.item.state == dq.DONE:
+            self._open()
         else:
             queue.resume(self.item)
+
+    def _context_menu(self, event):
+        menu = self.page.row_menu
+        menu.delete(0, "end")
+        menu.add_command(label="  開啟資料夾  ", command=self._open)
+        menu.add_command(label="  移除  " if self.item.state in dq.FINISHED_STATES else "  取消下載  ",
+                         command=self._cancel_or_remove)
+        menu.post(event.x_root, event.y_root)
 
     def _cancel_or_remove(self):
         queue = self.page.app.queue
@@ -157,18 +176,21 @@ class QueuePage(Page):
         self.tab = "active"
 
         # 標題列右側：分頁切換 + 各分頁自己的按鈕
+        import tkinter as tk
+        self.row_menu = self.theme.menu(tk.Menu(self, tearoff=0))
         self.active_actions = ctk.CTkFrame(self.actions, fg_color="transparent")
-        for text, command in (("清除已完成", app.queue.clear_finished),
-                              ("全部繼續", self._resume_all), ("全部暫停", self._pause_all)):
-            icon_button(self.active_actions, self.theme, None, command, text=text, size=32,
-                        accent=False).pack(side="right", padx=(6, 0))
+        menu_button(self.active_actions, self.theme, lambda: [
+            ("全部暫停", self._pause_all, self._count(dq.RUNNING, dq.WAITING)),
+            ("全部繼續", self._resume_all, self._count(dq.PAUSED)),
+            None,
+            ("清除已完成", app.queue.clear_finished, self._count(*dq.FINISHED_STATES)),
+        ]).pack(side="right")
         self.history_actions = ctk.CTkFrame(self.actions, fg_color="transparent")
-        icon_button(self.history_actions, self.theme, None, lambda: self.history.clear(), text="清除紀錄", size=32,
-                    accent=False).pack(side="right")
+        menu_button(self.history_actions, self.theme, [("清除紀錄", lambda: self.history.clear())]).pack(side="right")
         # 分頁切換放在內容區的第一列（不和標題、按鈕擠在一起），右邊是狀態摘要
         tab_row = ctk.CTkFrame(self.body, fg_color="transparent")
         tab_row.pack(fill="x", pady=(0, 10), padx=(0, 6))
-        self.tab_button = self.theme.segmented(ctk.CTkSegmentedButton(
+        self.tab_button = self.theme.segmented(GlassSegmented(
             tab_row, values=list(TABS.values()), font=t.FONT_BODY, height=32,
             command=lambda label: self.show_tab(next(k for k, v in TABS.items() if v == label))))
         self.tab_button.pack(side="left")
@@ -178,8 +200,17 @@ class QueuePage(Page):
         self.active_view = ctk.CTkFrame(self.body, fg_color="transparent")
         self.list = ctk.CTkScrollableFrame(self.active_view, fg_color="transparent")
         self.list.pack(fill="both", expand=True)
-        self.empty_label = ctk.CTkLabel(self.list, text="目前沒有下載項目\n在「下載」頁貼上網址並按「加入下載」",
-                                        font=t.FONT_BODY, text_color=t.MUTED_TEXT)
+        # 空清單：一張帶光暈的提示卡片
+        from ui.glow import GlowCard
+        self.empty_label = GlowCard(self.list, band=80, height=220)
+        ctk.CTkLabel(self.empty_label, text="目前沒有下載項目", font=t.FONT_H2, fg_color=t.CARD_BG).pack(
+            pady=(40, 4))
+        ctk.CTkLabel(self.empty_label, text="在「下載」頁貼上網址並按「加入下載」", font=t.FONT_BODY,
+                     text_color=t.MUTED_TEXT, fg_color=t.CARD_BG).pack()
+        go = icon_button(self.empty_label, self.theme, None, lambda: app.show("download"), text="前往下載", size=38)
+        go.configure(width=120)
+        go.pack(pady=(18, 24))
+        self.empty_label.blend(go)
         self.history = HistoryView(self.body, self)
         self.rebuild()
         self.show_tab("active")
@@ -200,6 +231,9 @@ class QueuePage(Page):
             self.history.on_show()
         if getattr(self.app, "current_page", None) not in (None, self):
             self.app.show("queue")
+
+    def _count(self, *states):
+        return sum(1 for item in self.app.queue.items if item.state in states)
 
     def _pause_all(self):
         for item in list(self.app.queue.items):
@@ -231,7 +265,7 @@ class QueuePage(Page):
         if items:
             self.empty_label.pack_forget()
         else:
-            self.empty_label.pack(pady=60)
+            self.empty_label.pack(fill="x", pady=(4, 0), padx=(0, 6))
         self._update_summary()
 
     def _update_summary(self):

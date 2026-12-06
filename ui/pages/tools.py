@@ -1,11 +1,12 @@
 '''其他工具：Word ⇄ PDF、擷取音訊、轉成相容格式（H.264 MP4）。
 
-每張卡片都支援：選擇檔案（可多選）/ 資料夾、把檔案拖進卡片、進度條、取消、完成後開啟資料夾。
+每張卡片都支援：點虛線框選擇檔案（右鍵可選資料夾）、把檔案拖進卡片、進度條、取消、完成後開啟資料夾。
 轉換結果存放在原檔案旁邊，檔名重複時自動加上編號，不會覆蓋任何檔案。
 '''
 
 import os
 import threading
+import tkinter as tk
 from tkinter import filedialog, messagebox
 
 import customtkinter as ctk
@@ -14,6 +15,7 @@ from modules import config  # type: ignore
 from modules import media_convert  # type: ignore
 from modules import word as word_engine  # type: ignore
 from ui import theme as t
+from ui.glass import GlassButton, GlassSegmented
 from ui.widgets import Card, Page, icon_button
 
 try:
@@ -43,24 +45,30 @@ class ToolCard(Card):
 
         self.description_label = ctk.CTkLabel(self, text=self.description, font=t.FONT_SMALL,
                                               text_color=t.MUTED_TEXT, anchor="w", justify="left")
-        self.description_label.pack(fill="x", padx=18)
+        self.description_label.pack(fill="x", padx=20)
 
-        self.drop_area = ctk.CTkLabel(self, text="", font=t.FONT_BODY, anchor="w", justify="left",
-                                      fg_color=t.ROW_BG, corner_radius=8, height=58)
-        self.drop_area.pack(fill="x", padx=18, pady=(12, 8), ipadx=10)
-
-        buttons = ctk.CTkFrame(self, fg_color="transparent")
-        buttons.pack(fill="x", padx=18)
-        self._buttons = []
-        for text, command, width in (("選擇檔案", self.browse_files, 92), ("選擇資料夾", self.browse_folder, 104),
-                                     ("清除", self.clear, 60)):
-            button = icon_button(buttons, page.theme, None, command, text=text, size=32, accent=False)
-            button.configure(width=width)
-            button.pack(side="left", padx=(0, 8))
-            self._buttons.append(button)
+        # 選擇檔案：點一下虛線框；右鍵可以選資料夾或清除；也可以直接把檔案拖進來
+        self.drop_frame = ctk.CTkFrame(self, fg_color=t.ROW_BG, corner_radius=16, border_width=1,
+                                       border_color=t.INPUT_BORDER, height=64, cursor="hand2")
+        self.drop_frame.pack(fill="x", padx=20, pady=(12, 4))
+        self.drop_frame.grid_columnconfigure(0, weight=1)
+        self.drop_area = ctk.CTkLabel(self.drop_frame, text="", font=t.FONT_BODY, anchor="w", justify="left",
+                                      height=40, cursor="hand2")
+        self.drop_area.grid(row=0, column=0, sticky="ew", padx=(16, 8), pady=12)
+        self.clear_button = icon_button(self.drop_frame, page.theme, t.Icon.CLOSE, self.clear, "清除選擇的檔案",
+                                        size=30, accent=False)
+        self.clear_button.configure(fg_color="transparent", hover_color=t.ROW_HOVER)
+        self.zone_menu = page.theme.menu(tk.Menu(self, tearoff=0))
+        self.zone_menu.add_command(label="  選擇檔案…  ", command=self.browse_files)
+        self.zone_menu.add_command(label="  選擇資料夾…  ", command=self.browse_folder)
+        self.zone_menu.add_separator()
+        self.zone_menu.add_command(label="  清除  ", command=self.clear)
+        for widget in (self.drop_frame, self.drop_area):
+            widget.bind("<Button-1>", lambda _e: None if self.running else self.browse_files())
+            widget.bind("<Button-3>", lambda e: None if self.running else self.zone_menu.post(e.x_root, e.y_root))
 
         self.options = ctk.CTkFrame(self, fg_color="transparent", width=0, height=0)
-        self.options.pack(fill="x", padx=18, pady=(10, 0))
+        self.options.pack(fill="x", padx=20, pady=(10, 0))
         self.build_options(self.options)
 
         self.progress = page.theme.progress(ctk.CTkProgressBar(self, height=8))
@@ -68,11 +76,11 @@ class ToolCard(Card):
         self.status = ctk.CTkLabel(self, text="", font=t.FONT_SMALL, text_color=t.MUTED_TEXT, anchor="w")
 
         actions = ctk.CTkFrame(self, fg_color="transparent")
-        actions.pack(side="bottom", fill="x", padx=18, pady=(10, 16))
+        actions.pack(side="bottom", fill="x", padx=20, pady=(12, 18))
         self.open_button = icon_button(actions, page.theme, None, self.open_output_folder, text="開啟資料夾",
                                        size=40, accent=False)
-        self.start_button = page.theme.button(ctk.CTkButton(
-            actions, text=self.start_text, height=40, corner_radius=20, font=t.FONT_BUTTON,
+        self.start_button = page.theme.button(GlassButton(
+            actions, text=self.start_text, height=42, font=t.FONT_BUTTON,
             command=self._on_start_button))
         self.start_button.pack(side="left", fill="x", expand=True)
 
@@ -139,7 +147,7 @@ class ToolCard(Card):
     def _setup_drop(self):
         if DND_FILES is None or not self.app.dnd_enabled:
             return
-        for widget in (self, self.drop_area):
+        for widget in (self, self.drop_frame, self.drop_area):
             try:
                 widget.drop_target_register(DND_FILES)
                 widget.dnd_bind("<<Drop>>", self._on_drop)
@@ -228,26 +236,28 @@ class ToolCard(Card):
         except Exception:
             scale = 1.0
         width = event.width / scale
-        self.drop_area.configure(wraplength=max(160, width - 70))
-        self.description_label.configure(wraplength=max(160, width - 56))
+        self.drop_area.configure(wraplength=max(160, width - 110))
+        self.description_label.configure(wraplength=max(160, width - 60))
 
     def _refresh(self, status_text=""):
         if self.running:
-            self.drop_area.configure(text=f"處理中：共 {len(self.files)} 個檔案")
+            self.drop_area.configure(text=f"處理中：共 {len(self.files)} 個檔案", text_color=t.NAV_TEXT)
         elif not self.files:
-            hint = "把檔案或資料夾拖到這裡，或使用下方按鈕選擇" if DND_FILES and self.app.dnd_enabled \
-                else "使用下方按鈕選擇檔案或資料夾"
-            self.drop_area.configure(text=hint)
+            hint = "點一下選擇檔案，或拖曳到這裡" if DND_FILES and self.app.dnd_enabled \
+                else "點一下選擇檔案（右鍵可選資料夾）"
+            self.drop_area.configure(text=hint, text_color=t.MUTED_TEXT)
         else:
             names = "、".join(os.path.basename(f) for f in self.files[:3])
             more = f" 等 {len(self.files)} 個檔案" if len(self.files) > 3 else ""
             self.drop_area.configure(text=f"{len(self.files)} 個檔案：{names}{more}" if more
-                                     else f"{len(self.files)} 個檔案：{names}")
+                                     else f"{len(self.files)} 個檔案：{names}", text_color=t.NAV_TEXT)
 
-        for button in self._buttons:
-            button.configure(state="disabled" if self.running else "normal")
+        if self.files and not self.running:
+            self.clear_button.grid(row=0, column=1, padx=(0, 12))
+        else:
+            self.clear_button.grid_remove()
         for widget in self.options.winfo_children():
-            if isinstance(widget, (ctk.CTkSegmentedButton, ctk.CTkOptionMenu)):
+            if isinstance(widget, (GlassSegmented, ctk.CTkOptionMenu)):
                 widget.configure(state="disabled" if self.running else "normal")
 
         # 還沒選檔案時「開始轉換」是停用的中性灰，選好後才用主題色
@@ -258,9 +268,9 @@ class ToolCard(Card):
         self.progress.pack_forget()
         self.status.pack_forget()
         if self.running or self.outputs:
-            self.progress.pack(fill="x", padx=18, pady=(12, 2), before=self.start_button.master)
+            self.progress.pack(fill="x", padx=20, pady=(12, 2), before=self.start_button.master)
         if self.running or status_text:
-            self.status.pack(fill="x", padx=18, pady=(8 if not (self.running or self.outputs) else 0, 0),
+            self.status.pack(fill="x", padx=20, pady=(8 if not (self.running or self.outputs) else 0, 0),
                              before=self.start_button.master)
             if status_text:
                 self.status.configure(text=status_text)
@@ -270,13 +280,13 @@ class ToolCard(Card):
         else:
             self.open_button.pack_forget()
 
-    def _option(self, frame, label, values, default, column):
+    def _option(self, frame, label, values, default, column, row=0):
         ctk.CTkLabel(frame, text=label, font=t.FONT_SMALL, text_color=t.MUTED_TEXT).grid(
-            row=0, column=column, sticky="w", padx=(0 if column == 0 else 14, 6))
-        button = self.page.theme.segmented(ctk.CTkSegmentedButton(frame, values=list(values), font=t.FONT_SMALL,
+            row=row, column=column, sticky="w", padx=(0 if column == 0 else 14, 8), pady=(0 if row == 0 else 8, 0))
+        button = self.page.theme.segmented(GlassSegmented(frame, values=list(values), font=t.FONT_SMALL,
                                                                   height=30))
         button.set(default)
-        button.grid(row=0, column=column + 1, sticky="w")
+        button.grid(row=row, column=column + 1, sticky="w", pady=(0 if row == 0 else 8, 0))
         return button
 
 
@@ -305,7 +315,7 @@ class AudioCard(ToolCard):
 
     def build_options(self, frame):
         self.format_button = self._option(frame, "格式", media_convert.AUDIO_FORMATS, "MP3", 0)
-        self.bitrate_button = self._option(frame, "音質", media_convert.AUDIO_BITRATES, "192k", 2)
+        self.bitrate_button = self._option(frame, "音質", media_convert.AUDIO_BITRATES, "192k", 0, row=1)
         self.format_button.configure(command=self._on_format)
 
     def _on_format(self, value):

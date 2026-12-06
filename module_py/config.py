@@ -139,9 +139,11 @@ _QUALITY_FORMAT_MIGRATIONS = {
 
 DEFAULT_SETTINGS = {
     "background_color": "Dark",
-    "subject_color": "#478058",
-    "text_color": "black",
-    "hover_color": "#223E2A",
+    "subject_color": "#3E6A85",
+    "backdrop_colors": "#7FA6BF,#A9D3C8,#C3CFE6",
+    "backdrop_flow": "True",
+    "text_color": "white",
+    "hover_color": "#355B72",
     "mp4": VIDEO_QUALITY_FORMATS["最高畫質"],
     "mp3": AUDIO_FORMAT,
     "download_folder": DEFAULT_DOWNLOAD_FOLDER,
@@ -167,14 +169,21 @@ DEFAULT_SETTINGS = {
     "island_activities_off": "",    # 凸片不顯示的活動：music, external, downloads, clipboard, agents
     "focus_minutes": "25",          # 專注計時：專注分鐘
     "break_minutes": "5",           # 專注計時：休息分鐘
+    # --- DC 音樂機器人（ui/dcbot.py）---
+    "dcbot_token": "",              # Discord 機器人 Token（Windows DPAPI 加密後的 base64，只有這個使用者解得開）
+    "dcbot_owner_id": "",           # 擁有者的 Discord 使用者 ID（可以用管理指令）
+    "dcbot_autostart": "False",     # 開啟程式時自動啟動機器人
+    "dcbot_library": "True",        # 伺服器成員可以用 /library 播放媒體庫的歌
+    "dcbot_volume": "30",           # 機器人播放的預設音量（%，1–100；/volume 可以在伺服器裡調）
+    "dcbot_log_channel": "",        # 把機器人記錄轉發到這個文字頻道 ID（空白＝不轉發）
 }
 
 MAX_CONCURRENT_CHOICES = ("1", "2", "3")
 
 # 檔案中布林值以 "True"/"False" 字串保存，維持與舊版 settings.json 相容
-_BOOL_KEYS = ("check_button", "renew_check_button", "oauth_check_button", "subtitles", "clipboard_watch",
+_BOOL_KEYS = ("backdrop_flow", "check_button", "renew_check_button", "oauth_check_button", "subtitles", "clipboard_watch",
               "window_zoomed", "close_to_island", "animations", "agent_notify", "agent_detect",
-              "clipboard_history")
+              "clipboard_history", "dcbot_autostart", "dcbot_library")
 _STRING_KEYS = ("subject_color", "text_color", "hover_color", "download_folder")
 
 

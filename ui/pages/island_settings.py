@@ -7,6 +7,7 @@ import customtkinter as ctk
 from ui import dialogs
 from ui import island_tabs
 from ui import theme as t
+from ui.glass import GlassSegmented
 from ui.island import ACTIVITIES, DOCK_CHOICES, SHAPES, THEMES
 from ui.pages.settings import SettingsList
 from ui.widgets import icon_button
@@ -112,7 +113,7 @@ class IslandPage(SettingsList):
                 self.settings.set(key, value)
                 if restyle:
                     self.app.island.restyle()
-        button = self.theme.segmented(ctk.CTkSegmentedButton(
+        button = self.theme.segmented(GlassSegmented(
             self._row_frame(label, hint), values=list(names.values()), font=t.FONT_BODY, command=changed))
         button.pack(side="right")
         button.names, button.key = names, key
@@ -122,7 +123,7 @@ class IslandPage(SettingsList):
         def changed(text):
             self.settings.set(key, text.split()[0])
             self.app.apply_focus_lengths()
-        button = self.theme.segmented(ctk.CTkSegmentedButton(
+        button = self.theme.segmented(GlassSegmented(
             self._row_frame(label, hint), values=[f"{c} 分" for c in choices], font=t.FONT_BODY,
             command=changed))
         button.pack(side="right")
@@ -185,9 +186,11 @@ class IslandPage(SettingsList):
 
     def _preview(self):
         island = self.app.island
+        # 先設定預覽時間：show() 會馬上檢查一次，主視窗開著時原本會立刻把靈動島收起來
+        island._peek_until = time.monotonic() + 4
         if not island.visible:
             island.show()
-        island._peek_until = time.monotonic() + 4
+        island._idle_since = time.monotonic()
         island._set_mode("tab")
 
     def _set_dock(self, label):
