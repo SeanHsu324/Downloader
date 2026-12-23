@@ -124,18 +124,18 @@ class SettingsPage(SettingsList):
                                              ("變更下載位置…", self._choose_folder)]).pack(side="right")
 
         self.concurrent_button = self.theme.segmented(GlassSegmented(
-            self._row_frame("同時下載數量", "太多可能會被 YouTube 暫時限制"),
+            self._row_frame("同時下載數量", "太多可能會被網站暫時限制"),
             values=list(config.MAX_CONCURRENT_CHOICES), font=t.FONT_BODY, width=120,
             command=lambda value: self.settings.set("max_concurrent", value)))
         self.concurrent_button.pack(side="right")
 
         self._switch("下載字幕", "下載 mp4 時一併下載中文 / 英文字幕（嵌入影片並另存 .srt）", "subtitles")
-        self._switch("自動帶入剪貼簿的網址", "複製 YouTube 網址後回到下載頁，自動填入網址欄", "clipboard_watch")
+        self._switch("自動帶入剪貼簿的網址", "複製影片網址後回到下載頁，自動填入網址欄", "clipboard_watch")
         self._switch("下載整個頻道前先確認", "避免不小心下載上百部影片", "check_button")
 
         # --- 登入 ---
         self._section("登入（年齡限制、會員影片）")
-        cookie_row = self._row_frame("YouTube cookie", "")
+        cookie_row = self._row_frame("網站 cookie", "")
         self.cookie_hint = cookie_row.hint_label
         menu_button(cookie_row, self.theme, [("設定教學", lambda: app.open_url(COOKIE_HELP_URL)),
                                              ("開啟安裝資料夾", self._open_install_folder)]).pack(side="right")

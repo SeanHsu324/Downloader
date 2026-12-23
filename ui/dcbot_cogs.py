@@ -255,7 +255,7 @@ class Music(commands.Cog):
             return await loop.run_in_executor(None, stream_cache.resolve, query)
         return await loop.run_in_executor(None, stream_cache.search, query)
 
-    @app_commands.command(name="play", description="播放音樂（YouTube 網址、播放清單，或直接打關鍵字搜尋）")
+    @app_commands.command(name="play", description="播放音樂（影片網址、播放清單，或直接打關鍵字搜尋）")
     @app_commands.describe(query="網址或要搜尋的關鍵字")
     @app_commands.guild_only()
     @app_commands.checks.cooldown(1, 5.0, key=lambda i: i.user.id)

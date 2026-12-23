@@ -2,7 +2,7 @@
 
 狀態：
     hidden  沒有任何工作：完全藏在螢幕外。
-    tab     有事情時（音樂 / 影片、下載、轉檔、剪貼簿有 YouTube 網址），或滑鼠在螢幕頂端中央停留：
+    tab     有事情時（音樂 / 影片、下載、轉檔、剪貼簿有影片網址），或滑鼠在螢幕頂端中央停留：
             露出小凸片，用小動畫表示目前最重要的一件事；閒置時顯示時間。
     panel   滑鼠碰到凸片：彈出面板。上方是圖示工具列（進行中、剪貼簿、檔案架、小工具、提醒、
             開啟主視窗、結束程式），下方是目前分頁的內容；會記住上次看的分頁。
@@ -83,7 +83,7 @@ ACTIVITIES = {                  # 凸片可以顯示的活動（設定頁可以�
     "music": "音樂與影片",
     "external": "其他程式的播放",
     "downloads": "下載與轉檔進度",
-    "clipboard": "剪貼簿的 YouTube 網址",
+    "clipboard": "剪貼簿的影片網址",
     "agents": "AI 助手工作中",
 }
 DOCK_CHOICES = {
@@ -1061,7 +1061,7 @@ class Island(ctk.CTkToplevel):
         return None
 
     def notify_clip(self, url):
-        """主程式偵測到新的 YouTube 網址（剪貼簿）。"""
+        """主程式偵測到新的影片網址（剪貼簿）。"""
         self._clip_url = url
         self._clip_until = time.monotonic() + CLIPBOARD_PROMPT_S
 
@@ -1222,7 +1222,7 @@ class Island(ctk.CTkToplevel):
         if event:
             items, marquee = [("glyph", event[1])], event[0]
         elif clip:
-            items, marquee = [("glyph", t.Icon.PASTE)], "偵測到 YouTube 網址　·　移過來下載"
+            items, marquee = [("glyph", t.Icon.PASTE)], "偵測到影片網址　·　移過來下載"
         elif video:
             items, marquee = [("glyph", t.Icon.MOVIE)], f"{video[0]}　·　{video[1]}"
         elif external:                        # 本程式在播放時 external 是 None；播完、暫停後才輪到其他程式

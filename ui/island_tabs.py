@@ -14,6 +14,7 @@ import customtkinter as ctk
 
 from PIL import Image, ImageDraw
 from modules import desk, music  # type: ignore
+from modules import download as engine  # type: ignore
 from ui import theme as t
 
 try:
@@ -166,7 +167,7 @@ class NowTab(IslandTab):
         glyph = self.label(self.clip_row, t.Icon.PASTE, width=20)
         glyph.configure(font=t.icon_font(13))
         glyph.pack(side="left", padx=(10, 4), pady=4)
-        self.label(self.clip_row, "偵測到 YouTube 網址", 12, anchor="w").pack(side="left", fill="x", expand=True)
+        self.label(self.clip_row, "偵測到影片網址", 12, anchor="w").pack(side="left", fill="x", expand=True)
         self.text_button(self.clip_row, "下載", self.island.download_clipboard, primary=True, width=56).pack(
             side="right", padx=6, pady=4)
 
@@ -332,8 +333,7 @@ class ClipboardTab(IslandTab):
             row.pack(fill="x", pady=(0, 4))
             buttons = ctk.CTkFrame(row, fg_color="transparent")
             buttons.pack(side="right", padx=(4, 6))
-            from ui.pages.download import looks_like_youtube_url
-            if looks_like_youtube_url(text):
+            if engine.is_video_page_url(text):
                 self.text_button(buttons, "播放", lambda x=text: self.app.music.play_stream(x), width=48).pack(
                     side="left", padx=2)
                 self.text_button(buttons, "下載", lambda x=text: self.island.download_url(x), primary=True,

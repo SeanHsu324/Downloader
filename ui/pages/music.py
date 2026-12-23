@@ -10,6 +10,7 @@ import customtkinter as ctk
 
 import webbrowser
 
+from modules import download as engine  # type: ignore
 from modules import music  # type: ignore
 from ui import dialogs
 from ui import theme as t
@@ -113,7 +114,7 @@ class MusicPage(Page):
         self.url_row.grid(row=1, column=0, sticky="ew", padx=18, pady=(0, 10))
         self.url_row.grid_columnconfigure(0, weight=1)
         self.url_entry = ctk.CTkEntry(self.url_row, height=34,
-                                      placeholder_text="貼上 YouTube 影片或播放清單網址（只播放聲音）")
+                                      placeholder_text="貼上影片或播放清單網址，YouTube 或其他網站都可以（只播放聲音）")
         self.url_entry.grid(row=0, column=0, sticky="ew")
         self.url_entry.bind("<Return>", lambda _e: self.add_url(play=True))
         self.url_entry.bind("<KeyRelease>", lambda _e: self._update_url_buttons(), add="+")
@@ -234,8 +235,7 @@ class MusicPage(Page):
     # --- 直接播放 ---
 
     def _url_ok(self):
-        from ui.pages.download import looks_like_youtube_url
-        return looks_like_youtube_url(self.url_entry.get().strip())
+        return engine.is_web_url(self.url_entry.get())
 
     def _update_url_buttons(self):
         enabled = self._url_ok() and not self._resolving
@@ -254,7 +254,7 @@ class MusicPage(Page):
     def add_url(self, play):
         if not self._url_ok() or self._resolving:
             if not self._url_ok():
-                self.url_status.configure(text="請貼上 YouTube 影片或播放清單的網址")
+                self.url_status.configure(text="請貼上影片或播放清單的網址")
             return
         self._resolving = True
         self._update_url_buttons()
@@ -412,7 +412,7 @@ class MusicPage(Page):
         elif kind == "favorites":
             text = "還沒有最愛的歌曲。\n點歌曲左邊的空白處，或按右鍵「加入最愛」。"
         elif kind == "streams":
-            text = ("在上方貼上 YouTube 網址，不用下載就能播放聲音。\n"
+            text = ("在上方貼上影片網址，不用下載就能播放聲音。\n"
                     "播放時會暫存在電腦裡，重複播放不用再連線；關閉程式時自動清除。")
         else:
             text = "這個歌單還是空的。\n在「全部歌曲」中選取歌曲，按右鍵「加入歌單」。"

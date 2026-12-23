@@ -11,7 +11,7 @@ from ui.pages.settings import SettingsList
 from ui.widgets import icon_button
 
 COMMANDS = (
-    ("/play", "播放音樂：貼 YouTube 網址、播放清單，或直接打關鍵字搜尋"),
+    ("/play", "播放音樂：貼影片網址、播放清單，或直接打關鍵字搜尋"),
     ("/library", "播放媒體庫（音樂頁）裡的歌：打字時會提示歌名，也可以輸入歌手名一次加入"),
     ("/library_playlist", "播放媒體庫的整個歌單，或「收藏」"),
     ("/volume", "調整播放音量（1–100%）；跟機器人同一個語音頻道的人都可以調"),

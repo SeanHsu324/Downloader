@@ -16,6 +16,7 @@ import subprocess
 import tempfile
 import threading
 import time
+from urllib.parse import unquote, urlsplit
 
 from . import config
 
@@ -109,13 +110,24 @@ def stop_all():
             pass
 
 
+def _title_from_url(url):
+    """有些網站的清單不附標題：用網址最後一段代替（world-on-fire → world on fire）。"""
+    parts = urlsplit(url)
+    if "youtube" in parts.netloc or "youtu.be" in parts.netloc:
+        return ""
+    return unquote(parts.path.rstrip("/").rpartition("/")[2]).replace("-", " ").replace("_", " ").strip()
+
+
 def resolve(url):
     """讀取網址的資訊（不下載）：[{"url", "title", "artist", "duration"}]。播放清單會展開成多首。"""
     from . import download
     kind, clean = download.classify_url(url)
     command = _yt_dlp_base() + ["-J"]
-    command += ["--flat-playlist", "--playlist-end", str(MAX_PLAYLIST_ITEMS)] if kind != download.KIND_VIDEO \
-        else ["--no-playlist"]
+    if not download.is_youtube_url(clean):          # 其他網站：從網址看不出是不是清單
+        command += ["--no-playlist", "--flat-playlist", "--playlist-end", str(MAX_PLAYLIST_ITEMS)]
+    else:
+        command += ["--flat-playlist", "--playlist-end", str(MAX_PLAYLIST_ITEMS)] if kind != download.KIND_VIDEO \
+            else ["--no-playlist"]
     data = json.loads(_run(command + [clean], INFO_TIMEOUT))
     entries = data.get("entries")
     if entries is None:
@@ -131,7 +143,7 @@ def resolve(url):
             item_url = item_url if item_url.startswith("http") else f"https://www.youtube.com/watch?v={entry['id']}"
         if not is_url(item_url):
             continue
-        result.append({"url": item_url, "title": entry.get("title") or "",
+        result.append({"url": item_url, "title": entry.get("title") or _title_from_url(item_url),
                        "artist": entry.get("uploader") or entry.get("channel") or "",
                        "duration": float(entry.get("duration") or 0.0)})
     return result

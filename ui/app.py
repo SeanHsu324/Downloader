@@ -14,6 +14,7 @@ from PIL import Image
 from modules import config  # type: ignore
 from modules.download_queue import DownloadQueue  # type: ignore
 from modules import agents, desk  # type: ignore
+from modules import download as engine  # type: ignore
 from modules.media_sessions import MediaSessions  # type: ignore
 from modules.cinema import Cinema  # type: ignore
 from modules.history import History  # type: ignore
@@ -24,7 +25,7 @@ from ui.pages.cinema import CinemaPage
 from ui.pages.dcbot import DcBotPage
 from ui.dcbot import BotService
 from ui.pages.download import DownloadPage
-from ui import motion, single_instance
+from ui import motion, shell_icons, single_instance
 from ui.island import Island
 from ui.music_player import MusicController, PlayerBar
 from ui.pages.music import MusicPage
@@ -230,6 +231,7 @@ class App(ctk.CTk, *_DND_BASES):
         check_tool_updates(config.INSTALL_DIR, self, dcbot_core=self.dcbot.extension_installed())
         if self.settings.get_bool("renew_check_button"):
             check_for_updates_async(self, manual=False)
+        shell_icons.refresh_if_updated(self.settings)      # 剛更新完：讓桌面捷徑換成新圖示
 
     # --- 頁面 ---
 
@@ -488,7 +490,7 @@ class App(ctk.CTk, *_DND_BASES):
         self._pending_alerts.append((title, text, buttons))
 
     def _check_clipboard_history(self):
-        """剪貼簿內容改變時加入紀錄；新的 YouTube 網址交給靈動島提示下載。"""
+        """剪貼簿內容改變時加入紀錄；新的影片網址交給靈動島提示下載。"""
         sequence = desk.clipboard_sequence()
         if sequence is None or sequence == self._clipboard_seq:
             return
@@ -497,13 +499,12 @@ class App(ctk.CTk, *_DND_BASES):
             text = self.clipboard_get()
         except tk.TclError:
             return
-        from ui.pages.download import looks_like_youtube_url
         if self.settings.get_bool("clipboard_history"):
             is_new = self.clipboard_history.add(text)
         else:
             is_new = text != getattr(self, "_last_clip_text", None)
         self._last_clip_text = text
-        if (is_new and looks_like_youtube_url(text.strip()) and self.island.visible
+        if (is_new and engine.is_video_page_url(text) and self.island.visible
                 and self.island.shows("clipboard")):
             self.island.notify_clip(text.strip())
 

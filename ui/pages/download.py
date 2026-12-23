@@ -2,7 +2,6 @@
 
 import io
 import os
-import re
 import threading
 import tkinter as tk
 from tkinter import filedialog, messagebox
@@ -23,16 +22,11 @@ from ui.widgets import Page, ToolTip, menu_button
 THUMB_SIZE = (240, 135)
 PREVIEW_DELAY_MS = 600
 MEDIA_LABELS = {"mp4": "MP4 影片", "mp3": "MP3 音訊"}
-_YOUTUBE_URL_RE = re.compile(r"^https?://([a-z0-9-]+\.)?(youtube\.com|youtu\.be)/\S+$", re.I)
-
-
-def looks_like_youtube_url(text: str) -> bool:
-    return bool(_YOUTUBE_URL_RE.match((text or "").strip()))
 
 
 class DownloadPage(Page):
     title = "下載影片"
-    subtitle = "支援單一影片、Shorts、播放清單與整個頻道"
+    subtitle = "單一影片、播放清單與整個頻道，支援上千個影音網站"
 
     def __init__(self, app):
         super().__init__(app)
@@ -62,7 +56,7 @@ class DownloadPage(Page):
         self.url_box.bind("<Button-3>", self._show_edit_menu)
         self.url_var.trace_add("write", lambda *_: (self._schedule_preview(), self._update_controls()))
         # 綁定變數的 CTkEntry 不顯示提示文字，自己放一個
-        self.hint_label = ctk.CTkLabel(hero, text="貼上 YouTube 網址，或把網址拖曳到視窗中", font=(t.FONT_FAMILY, 17),
+        self.hint_label = ctk.CTkLabel(hero, text="貼上影片網址，或把網址拖曳到視窗中", font=(t.FONT_FAMILY, 17),
                                        text_color=t.MUTED_TEXT, fg_color=t.GLASS_CARD, anchor="w", cursor="xterm")
         self.hint_label.place(in_=self.url_box, x=10, rely=0.5, anchor="w")
         self.hint_label.bind("<Button-1>", lambda _e: self.url_box.focus_set())
@@ -165,14 +159,14 @@ class DownloadPage(Page):
     # --- 剪貼簿 ---
 
     def check_clipboard(self):
-        """剪貼簿有新的 YouTube 網址、且輸入框是空的時，自動帶入。"""
+        """剪貼簿有新的影片網址、且輸入框是空的時，自動帶入。"""
         if not self.settings.get_bool("clipboard_watch") or self.url_var.get().strip():
             return
         try:
             text = self.clipboard_get().strip()
         except tk.TclError:
             return
-        if text != self._last_clipboard and looks_like_youtube_url(text):
+        if text != self._last_clipboard and engine.is_video_page_url(text):
             self.set_url(text)
 
     # --- 預覽 ---
@@ -213,8 +207,8 @@ class DownloadPage(Page):
         if not url:
             self._reset_preview()
             return
-        if not looks_like_youtube_url(url):
-            self._reset_preview("無法辨識的網址", "請貼上 YouTube 影片、播放清單或頻道網址")
+        if not engine.is_web_url(url):
+            self._reset_preview("無法辨識的網址", "請貼上完整的影片網址（http 或 https 開頭）")
             return
         self._reset_preview("讀取影片資訊中…")
 
@@ -247,11 +241,14 @@ class DownloadPage(Page):
         self.title_label.configure(text=info.title or info.url)
 
         lines = []
-        if info.uploader:
-            lines.append(info.uploader)
+        source = "　·　".join(x for x in (info.uploader, info.site) if x)      # 其他網站：標示是哪個網站
+        if source:
+            lines.append(source)
         if info.kind == engine.KIND_VIDEO:
             details = []
-            if info.duration:
+            if info.is_live:
+                details.append("直播中（會一直錄到直播結束）")
+            elif info.duration:
                 details.append(f"長度 {info_api.format_duration(info.duration)}")
             if info.heights:
                 details.append(f"最高 {info.heights[-1]}p")
@@ -261,7 +258,8 @@ class DownloadPage(Page):
             if details:
                 lines.append("　·　".join(details))
         elif info.kind == engine.KIND_PLAYLIST:
-            lines.append(f"播放清單 · 共 {info.entry_count} 部" if info.entry_count else "播放清單")
+            unknown = "播放清單 · 100 部以上" if info.site else "播放清單"
+            lines.append(f"播放清單 · 共 {info.entry_count} 部" if info.entry_count else unknown)
         else:
             lines.append("頻道 · 將下載所有影片")
         self.meta_label.configure(text="\n".join(lines))
@@ -292,7 +290,7 @@ class DownloadPage(Page):
             self.hint_label.place_forget()
         else:
             self.hint_label.place(in_=self.url_box, x=10, rely=0.5, anchor="w")
-        url_ok = looks_like_youtube_url(text.strip())
+        url_ok = engine.is_web_url(text)
         mp4 = self.media_button.get() != MEDIA_LABELS["mp3"]
         self.theme.set_enabled(self.add_button, url_ok)
         self.theme.set_enabled(self.quality_menu, url_ok and mp4)
@@ -377,6 +375,8 @@ class DownloadPage(Page):
             subtitles=media == "mp4" and self.settings.get_bool("subtitles"),
             title=info.title if info else "",
         )
+        if info and info.site:
+            request.apply_info(info)
         if self.app.queue.find_active_url(request.url):
             messagebox.showinfo("提示", "這個網址已經在下載清單中了。")
             return
@@ -387,7 +387,7 @@ class DownloadPage(Page):
                 "（如不想看到此訊息，可在設定中關閉此提示）",
             ):
                 return
-        if request.use_oauth:
+        if request.use_oauth and request.is_youtube:
             from modules import oauth  # type: ignore
             oauth.prepare(self.app)
 

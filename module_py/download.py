@@ -4,6 +4,8 @@
 提供 on_progress / on_done 回呼，並自行把更新交回 Tk 主執行緒。
 '''
 
+import glob
+import hashlib
 import json
 import os
 import re
@@ -70,6 +72,65 @@ KIND_PLAYLIST = "playlist"
 KIND_CHANNEL = "channel"
 
 
+# 複製這些網站的影片網址時自動帶入 / 提示下載：{網域: 路徑要符合的樣式}。
+# 只影響「自動」的行為；手動貼上時任何網址都會嘗試（yt-dlp 支援上千個網站）。
+_VIDEO_SITES = {
+    "bilibili.com": r"/(video|bangumi/play|list|festival)/", "b23.tv": r"/\w", "bilibili.tv": r"/video/",
+    "tiktok.com": r"/(@[^/]+/video/|t/)", "vm.tiktok.com": r"/\w", "vt.tiktok.com": r"/\w", "douyin.com": r"/video/",
+    "v.douyin.com": r"/\w", "x.com": r"/[^/]+/status/", "twitter.com": r"/[^/]+/status/",
+    "instagram.com": r"/([^/]+/)?(p|reels?|tv)/", "facebook.com": r"/(watch|reel|share/[vr]/|[^/]+/videos/)",
+    "fb.watch": r"/\w", "threads.net": r"/@[^/]+/post/", "threads.com": r"/@[^/]+/post/",
+    "vimeo.com": r"/(\d|channels/|showcase/)", "dailymotion.com": r"/(video|playlist)/", "dai.ly": r"/\w",
+    "twitch.tv": r"/(videos/|[^/]+/clip/)", "clips.twitch.tv": r"/\w", "soundcloud.com": r"/[^/]+/[^/]+",
+    "nicovideo.jp": r"/watch/", "nico.ms": r"/\w", "reddit.com": r"/r/[^/]+/comments/", "v.redd.it": r"/\w",
+    "weibo.com": r"/tv/", "streamable.com": r"/\w", "ted.com": r"/talks/", "rumble.com": r"/v",
+    "bandcamp.com": r"/(track|album)/", "youku.com": r"/v", "iqiyi.com": r"/v_", "v.qq.com": r"/x/",
+    "ixigua.com": r"/\d", "acfun.cn": r"/(v|bangumi)/", "xiaohongshu.com": r"/(explore|discovery)/", "xhslink.com": r"/\w",
+    "kuaishou.com": r"/(short-video|f)/", "tver.jp": r"/episodes/", "abema.tv": r"/video/", "openrec.tv": r"/live/",
+    "naver.com": r"/(v|video)/", "sooplive.co.kr": r"/player/", "bsky.app": r"/profile/[^/]+/post/",
+    "pinterest.com": r"/pin/", "tumblr.com": r"/[^/]+/\d", "linkedin.com": r"/posts/", "imgur.com": r"/\w",
+    "odysee.com": r"/@", "archive.org": r"/details/", "kick.com": r"/([^/]+/)?(video|clips)", "mixcloud.com": r"/[^/]+/[^/]+",
+    "vk.com": r"/(video|clip)", "ok.ru": r"/video/", "9gag.com": r"/gag/", "news.tvbs.com.tw": r"/.+/\d",
+    "bbc.com": r"/.*(video|av/)", "cnn.com": r"/video", "loom.com": r"/share/", "medal.tv": r"/.*clips/",
+}
+
+
+def _host(url: str) -> str:
+    try:
+        return (urlsplit(url).hostname or "").lower()
+    except ValueError:
+        return ""
+
+
+def is_web_url(text: str) -> bool:
+    """像是一個完整的網址（http / https）。"""
+    text = (text or "").strip()
+    if not re.match(r"https?://\S+$", text, re.I):
+        return False
+    host = _host(text)
+    return "." in host.strip(".") or host == "localhost"
+
+
+def is_youtube_url(url: str) -> bool:
+    host = _host((url or "").strip())
+    return host == "youtu.be" or host == "youtube.com" or host.endswith((".youtube.com", ".youtube-nocookie.com"))
+
+
+def is_video_page_url(text: str) -> bool:
+    """看網址就知道是影片：YouTube、常見的影音網站、或直接是影音檔（自動帶入剪貼簿時用）。"""
+    text = (text or "").strip()
+    if not is_web_url(text):
+        return False
+    path = urlsplit(text).path
+    if is_youtube_url(text):
+        return len(path) > 1
+    if path.lower().endswith((".m3u8", ".mpd", ".mp4", ".webm", ".mp3", ".m4a")):
+        return True
+    host = _host(text)
+    return any((host == site or host.endswith("." + site)) and re.match(pattern, path, re.I)
+               for site, pattern in _VIDEO_SITES.items())
+
+
 def is_single_video_url(url: str) -> bool:
     """有 v= 參數，或是 /shorts/、/embed/ 路徑。"""
     try:
@@ -119,8 +180,11 @@ def classify_url(url: str) -> tuple:
     """回傳 (類型, 要交給 yt-dlp 的網址)。
 
     順序很重要：watch?v=...&list=... 仍視為單一影片，只下載指定那部。
+    其他網站無法從網址判斷是影片還是清單：先當成影片，讀取資訊後再決定（info.fetch_info）。
     """
     url = url.strip()
+    if not is_youtube_url(url):
+        return KIND_VIDEO, url
     if is_youtube_channel_url(url):
         return KIND_CHANNEL, url
     if is_single_video_url(url):
@@ -138,6 +202,8 @@ STATUS_CANCELLED = "cancelled"
 STATUS_PAUSED = "paused"        # 暫停：保留 .part，之後可從中斷處繼續
 STATUS_FAILED = "failed"
 
+SITE_FRAGMENTS = 8              # YouTube 以外的網站：同時下載幾個片段
+
 SUBTITLE_LANGS = "zh-Hant,zh-TW,zh-HK,zh-Hans,zh-CN,zh,en"
 
 
@@ -152,10 +218,24 @@ class DownloadRequest:
     subtitles: bool = False         # 下載中文/英文字幕（僅 mp4）
     title: str = ""                 # 預覽取得的標題，顯示用
     kind: str = ""                  # 空字串 = 自動判斷
+    # --- YouTube 以外的網站（讀取資訊後才知道，見 info.fetch_info）---
+    resolved: bool = False          # 已經知道是影片還是清單
+    media_url: str = ""             # 從網頁原始碼找到的影音網址；空字串 = 直接把 url 交給 yt-dlp
+    referer: str = ""               # 下載 media_url 時要帶的來源網頁
 
     def __post_init__(self):
         if not self.kind:
             self.kind, self.url = classify_url(self.url)
+
+    @property
+    def is_youtube(self) -> bool:
+        return is_youtube_url(self.url)
+
+    def apply_info(self, info):
+        """套用 info.fetch_info 的結果。"""
+        self.kind, self.media_url, self.referer = info.kind, info.media_url, info.referer
+        self.title = self.title or info.title
+        self.resolved = True
 
 
 @dataclass
@@ -188,6 +268,26 @@ class DownloadCancelled(Exception):
     """使用者取消下載。"""
 
 
+def _safe_name(title: str, max_bytes: int = 120) -> str:
+    """標題 → 可以當檔名的文字（用在輸出樣板裡，所以 % 要寫成 %%）。"""
+    name = re.sub(r'[\\/:*?"<>|\x00-\x1f]', "_", title)
+    name = name.encode("utf-8")[:max_bytes].decode("utf-8", "ignore").strip(" .")
+    return name.replace("%", "%%")
+
+
+def _site_output(request: DownloadRequest) -> str:
+    """其他網站的檔名：標題常常重複或很長（例如貼文），所以限制長度並加上影片 ID。"""
+    if request.media_url:
+        # 從網頁找到的影音網址，yt-dlp 只知道檔名（index、master…），改用網頁標題
+        name = _safe_name(request.title) or "%(title).120B"
+        digest = hashlib.sha1(request.url.encode("utf-8")).hexdigest()[:8]
+        return os.path.join(request.folder, f"{name} [{digest}].%(ext)s")
+    name = "%(title,id).120B [%(id).60B].%(ext)s"
+    if request.kind == KIND_PLAYLIST:
+        return os.path.join(request.folder, "%(playlist_title,playlist_id,playlist|清單).100B", name)
+    return os.path.join(request.folder, name)
+
+
 def build_command(request: DownloadRequest) -> list:
     """依下載請求組出 yt-dlp 指令（不含網址）。"""
     command = [
@@ -200,7 +300,14 @@ def build_command(request: DownloadRequest) -> list:
         "--ffmpeg-location", request.ffmpeg_path,
     ] + js_runtime_args()
 
-    if request.kind == KIND_PLAYLIST:
+    if not request.is_youtube:
+        output = _site_output(request)
+        command += ["--concurrent-fragments", str(SITE_FRAGMENTS)]      # m3u8 切成很多小片段，一次抓多個才快
+        if request.kind == KIND_VIDEO:
+            command.append("--no-playlist")
+        if request.referer:
+            command += ["--referer", request.referer]
+    elif request.kind == KIND_PLAYLIST:
         output = os.path.join(request.folder, "%(playlist)s", "%(title)s.%(ext)s")
     elif request.kind == KIND_CHANNEL:
         output = os.path.join(request.folder, "%(uploader)s", "%(title)s.%(ext)s")
@@ -269,7 +376,8 @@ _AUDIO_RE = re.compile(r"\[ExtractAudio\] Destination: (.+)$")
 _ALREADY_RE = re.compile(r"has already been (?:downloaded|recorded in the archive)")
 _ALREADY_PATH_RE = re.compile(r"\[download\] (.+) has already been downloaded")
 _PERCENT_RE = re.compile(r"(\d+(?:\.\d+)?)%")
-_FORMAT_ID_RE = re.compile(r"\.f\d+(?=\.[^.]+$)")
+# 中間檔的格式代號：YouTube 是 .f137；其他網站像 .fhls-1080p，只有接在「[影片ID]」後面才算（標題本身可能有 .f…）
+_FORMAT_ID_RE = re.compile(r"(?:\.f\d+|(?<=\])\.f[^\\/\]]+?)(?=\.[^.]+$)")
 
 
 class DownloadJob:
@@ -347,7 +455,8 @@ class DownloadJob:
             f"模式={'OAuth2' if request.use_oauth else 'yt-dlp'}，網址={request.url}")
         try:
             os.makedirs(request.folder, exist_ok=True)
-            if request.use_oauth:
+            self._resolve_site(request)
+            if request.use_oauth and request.is_youtube:
                 from . import oauth
                 result = oauth.run_job(self)
             else:
@@ -362,11 +471,34 @@ class DownloadJob:
             result.status = STATUS_PAUSED
         elif self.cancelled:
             result.status = STATUS_CANCELLED
+        if result.status == STATUS_FAILED and not request.is_youtube:
+            request.resolved, request.media_url = False, ""      # 影音網址可能過期了：重試時重新找
         log(f"下載結束：狀態={result.status}，完成={result.completed}，略過={result.skipped}，錯誤={len(result.errors)}")
         try:
             self.on_done(result)
         except Exception as error:
             log(f"完成回呼發生錯誤: {error}")
+
+    def _resolve_site(self, request):
+        """其他網站：還沒讀過資訊（預覽完成前就按下載、從紀錄重新下載）時，先讀取再下載。"""
+        if request.resolved or request.is_youtube:
+            return
+        from . import info
+        self.raise_if_cancelled()
+        self.report(force=True, stage="解析中")
+
+        def register(process):
+            self._process = process
+            if self.cancelled:
+                self._kill_process()
+        try:
+            request.apply_info(info.fetch_info(request.url, on_process=register))
+        except info.InfoError:
+            self.raise_if_cancelled()
+            raise
+        finally:
+            self._process = None
+        self.raise_if_cancelled()
 
     def _run_yt_dlp(self) -> DownloadResult:
         request = self.request
@@ -389,7 +521,7 @@ class DownloadJob:
 
     def _run_yt_dlp_once(self, request) -> DownloadResult:
         with CookieCopy() as cookies:
-            return self._run_command(request, build_command(request) + cookies.args + [request.url])
+            return self._run_command(request, build_command(request) + cookies.args + [request.media_url or request.url])
 
     def _run_command(self, request, command) -> DownloadResult:
         log(f"yt-dlp 指令：{' '.join(command[1:])}")  # 只含 cookie 檔路徑，不含內容
@@ -536,14 +668,26 @@ class DownloadJob:
         self._remove_partial_files()
 
     def _remove_partial_files(self):
-        for path in self._partial_files:
-            for candidate in (path, path + ".ytdl"):
-                if candidate.endswith((".part", ".ytdl")) and os.path.exists(candidate):
-                    try:
-                        os.remove(candidate)
-                        log(f"已刪除未完成的檔案：{os.path.basename(candidate)}")
-                    except OSError as error:
-                        log(f"無法刪除未完成的檔案 {candidate}: {error}")
+        for attempt in range(10):
+            locked = []
+            for path in self._partial_files:
+                # .part-Frag12：多片段同時下載時的暫存；.ytdl 的檔名不含 .part
+                for candidate in {path, path + ".ytdl", path.removesuffix(".part") + ".ytdl",
+                                  *glob.glob(glob.escape(path) + "-Frag*")}:
+                    if not candidate.endswith((".part", ".ytdl")) and ".part-Frag" not in candidate:
+                        continue
+                    if os.path.exists(candidate):
+                        try:
+                            os.remove(candidate)
+                            if ".part-Frag" not in candidate:
+                                log(f"已刪除未完成的檔案：{os.path.basename(candidate)}")
+                        except OSError as error:
+                            locked.append((candidate, error))
+            if not locked:
+                return
+            time.sleep(0.2)         # 剛結束的 yt-dlp 可能還佔用檔案，稍等再刪
+        for candidate, error in locked:
+            log(f"無法刪除未完成的檔案 {candidate}: {error}")
 
     def _kill_process(self):
         process = self._process

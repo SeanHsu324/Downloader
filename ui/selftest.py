@@ -26,7 +26,7 @@ def run(report_path, pdf_path=None) -> int:
     results = []
 
     def modules():
-        from modules import (agents, cinema, config, desk, download, download_queue, history, info, music, player,  # noqa
+        from modules import (agents, cinema, config, desk, download, download_queue, history, info, music, page_scan, player,  # noqa
                              media_convert, media_sessions, renew, stream_cache, word)
         return f"modules from {os.path.dirname(download.__file__)}"
 

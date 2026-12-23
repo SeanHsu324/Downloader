@@ -16,7 +16,7 @@ DWELL_LABELS = {"fast": "快", "normal": "一般", "slow": "慢"}
 FOCUS_CHOICES = ("15", "25", "45", "60")
 BREAK_CHOICES = ("5", "10", "15")
 TAB_HINTS = {
-    "ClipboardTab": "最近複製的文字，可以釘選；YouTube 網址可以直接播放或下載",
+    "ClipboardTab": "最近複製的文字，可以釘選；影片網址可以直接播放或下載",
     "ShelfTab": "把檔案拖到靈動島暫放，之後再拖出去或轉檔",
     "WidgetsTab": "時鐘、CPU / GPU / 記憶體使用量、專注計時",
     "RemindersTab": "到時間會在靈動島彈出提醒",
@@ -228,6 +228,6 @@ ACTIVITY_HINTS = {
     "music": "本程式播放的音樂、影院影片",
     "external": "Spotify、瀏覽器等其他程式正在播放的歌曲，也可以在面板控制",
     "downloads": "下載與「其他工具」轉檔的進度",
-    "clipboard": "複製 YouTube 網址時提示下載",
+    "clipboard": "複製影片網址時提示下載",
     "agents": "Claude Code、Codex 正在工作時顯示專案與狀態",
 }
