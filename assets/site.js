@@ -89,12 +89,15 @@
   }
   const esc = s => { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; };
 
+  // 發佈說明裡的平台名稱，在官網上用通稱
+  const neutral = text => text.replace(/ ?YouTube ?/gi, '影音網站').replace(/ ?Shorts ?/gi, '短影片');
+
   // Release 說明是 Markdown：取前幾個條列項目，粗體轉成 <b>，其餘去掉標記
   function bullets(body, max = 5) {
     const all = (body || '').split(/\r?\n/).map(l => l.trim()).filter(Boolean);
     let lines = all.filter(l => /^[-*]\s+/.test(l)).map(l => l.replace(/^[-*]\s+/, ''));
     if (!lines.length) lines = all.filter(l => !/^#/.test(l)).map(l => l.replace(/^\d+[.、)]\s*/, ''));
-    return lines.slice(0, max).map(l => esc(l)
+    return lines.slice(0, max).map(l => esc(neutral(l))
       .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')
       .replace(/`([^`]+)`/g, '<code>$1</code>'));
   }
